@@ -529,36 +529,62 @@ func TestPickerHandleKeyE(t *testing.T) {
 	}
 }
 
-func TestPickerApplyFilterEarlyAccess(t *testing.T) {
+func TestPickerBuildRowsEarlyAccessSameVersion(t *testing.T) {
 	m := &pickerModel{
-		showEarlyAccess: false,
+		step: stepPickFirst,
+		result: &models.FetchResult{
+			RSS: []models.RSSVersion{
+				{Version: "1.15.1", Type: models.Desktop, IsEarly: true},
+				{Version: "1.15.1", Type: models.Desktop, IsEarly: false},
+			},
+		},
+		tbl: testPickerTable(),
+	}
+	m.buildRows()
+	m.applyFilter()
+	if len(m.tbl.Rows()) != 1 {
+		t.Fatalf("expected 1 row (the public 1.15.1 Desktop), got %d", len(m.tbl.Rows()))
+	}
+	if m.tbl.Rows()[0][0] != "1.15.1" {
+		t.Errorf("expected 1.15.1, got %s", m.tbl.Rows()[0][0])
+	}
+}
+
+func TestPickerToggleEarlyAccessRebuildsRows(t *testing.T) {
+	m := &pickerModel{
+		step:   stepPickFirst,
+		search: textinput.New(),
+		tbl:    testPickerTable(),
 		result: &models.FetchResult{
 			RSS: []models.RSSVersion{
 				{Version: "1.0.0", Type: models.Desktop, IsEarly: false},
 				{Version: "2.0.0", Type: models.Desktop, IsEarly: true},
 			},
 		},
-		rows: []table.Row{
-			{"1.0.0", "Desktop", "2024-01-01", "Found", "v25"},
-			{"2.0.0", "Desktop", "2024-02-01", "Found", "v26"},
-		},
-		tbl: table.New(
-			table.WithColumns([]table.Column{
-				{Title: "V", Width: 14},
-				{Title: "Type", Width: 10},
-				{Title: "Date", Width: 12},
-				{Title: "Docker", Width: 8},
-				{Title: "Electron", Width: 10},
-			}),
-		),
 	}
+	m.buildRows()
 	m.applyFilter()
 	if len(m.tbl.Rows()) != 1 {
-		t.Fatalf("expected 1 row (filtered early access), got %d", len(m.tbl.Rows()))
+		t.Fatalf("expected 1 row before toggle, got %d", len(m.tbl.Rows()))
 	}
-	if m.tbl.Rows()[0][0] != "1.0.0" {
-		t.Errorf("expected 1.0.0, got %s", m.tbl.Rows()[0][0])
+
+	msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}}
+	_, _ = m.handleKey(msg)
+	if len(m.tbl.Rows()) != 2 {
+		t.Fatalf("expected 2 rows after toggle, got %d", len(m.tbl.Rows()))
 	}
+}
+
+func testPickerTable() table.Model {
+	return table.New(
+		table.WithColumns([]table.Column{
+			{Title: "V", Width: 14},
+			{Title: "Type", Width: 10},
+			{Title: "Date", Width: 12},
+			{Title: "Docker", Width: 8},
+			{Title: "Electron", Width: 10},
+		}),
+	)
 }
 
 func TestPickerApplyFilterEarlyAccessNoResult(t *testing.T) {

@@ -148,6 +148,7 @@ func (m *pickerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.applyFilter()
 	case "e":
 		m.showEarlyAccess = !m.showEarlyAccess
+		m.buildRows()
 		m.applyFilter()
 	case "?":
 		m.showHelp = !m.showHelp
@@ -223,7 +224,12 @@ func (m *pickerModel) selectCurrent() (tea.Model, tea.Cmd) {
 }
 
 func (m *pickerModel) buildRows() {
-	rss := m.result.RSS
+	if m.result == nil {
+		m.rows = nil
+		return
+	}
+	rss := make([]models.RSSVersion, len(m.result.RSS))
+	copy(rss, m.result.RSS)
 	sort.Slice(rss, func(i, j int) bool {
 		return compareVersions(
 			parseVersion(rss[i].Version),
@@ -239,6 +245,9 @@ func (m *pickerModel) buildRows() {
 
 	for _, v := range rss {
 		if m.step == stepPickSecond && v.Version == m.firstVer {
+			continue
+		}
+		if !m.showEarlyAccess && v.IsEarly {
 			continue
 		}
 		date := v.Date
@@ -284,18 +293,6 @@ func (m *pickerModel) applyFilter() {
 	for _, row := range m.rows {
 		if !m.showMobile && row[1] == mobileStr {
 			continue
-		}
-		if !m.showEarlyAccess && m.result != nil {
-			var isEarly bool
-			for _, v := range m.result.RSS {
-				if v.Version == row[0] {
-					isEarly = v.IsEarly
-					break
-				}
-			}
-			if isEarly {
-				continue
-			}
 		}
 		if m.searchQ != "" {
 			haystack := strings.ToLower(strings.Join(row, " "))
