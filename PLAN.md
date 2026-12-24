@@ -3,10 +3,15 @@
 This project is a Go CLI that diffs Obsidian `app.css` across versions. It uses
 one plan file, a Makefile runner, and checks each version with `make test`,
 `make lint`, and `make cover`. Coverage stands at about 92.2 percent after
-v0.11.0. The audit found two performance bottlenecks: selector comparison in
-`check` allocates maps per pair, and TLDR analysis runs eight regexes per
-line. `check` already parses `app.css` once; no further change is planned
-there.
+v0.11.0, measured per function with `go tool cover -func`. The audit found two
+performance bottlenecks: selector comparison in `check` allocates maps per
+pair, and TLDR analysis runs eight regexes per line. `check` already parses
+`app.css` once; no further change is planned there.
+
+The v0.12.0 release has two goals. First, raise test coverage to 100 percent
+for every function except `main()`. Second, cut the cost of the cold run of
+`ocd origin`, the first run with an empty `.obsidian_cache`, which is dominated
+by `core.EnsureAllCSS` downloading the app.css of every public desktop version.
 
 ## v0.12.0
 
@@ -30,6 +35,11 @@ Check: make test
       hunk, yank all, open in editor, and each render branch.
 - [ ] Keep the `Update` methods as thin shells that call the extracted
       functions.
+- [ ] Close the reported gaps from `go tool cover -func`: `openInEditor`
+      (66.7 percent), `model.Update` (65.2 percent), `highlightOnCSS`
+      (70 percent), `handleNormalKey` (82.2 percent), `yankHunk`
+      (81.8 percent), `handleConfirmKey` (83.3 percent), `yankAll`
+      (80 percent), and `runTLDR` (85.7 percent).
 
 ### refactor(config): Make the global path testable
 
@@ -40,22 +50,60 @@ Files:
 Check: make test
 
 - [ ] Split the path resolution from the file stat, or make
-      `globalConfigPath` injectable, so the stat-error branch in `ResolveIn`
+      `globalConfigPath` injectable, so the stat-error branch in `mergeFiles`
       can run in a test.
-- [ ] Add a test that triggers the non-NotExist stat error.
+- [ ] Add a test that triggers the non-NotExist stat error. The profile shows
+      `config.go` lines 145 and 149 are uncovered: the `os.Stat` non-NotExist
+      error that returns `fmt.Errorf("stat config ...")`, and the
+      `globalConfigPath` `os.UserHomeDir` error branch (85.7 percent).
 
-### test(core): Cover the error branches
+### test(core): Cover the remaining error branches
 
 Files:
-- create `internal/core/coverage_extra_test.go`
+- edit `internal/core/coverage_extra_test.go`
+- edit `internal/core/diff_test.go`
+- edit `internal/core/export_test.go`
+- edit `internal/core/tldr_test.go`
 
 Check: make test
 
-- [ ] Add an `httptest` server that returns a status other than 200 and 404,
-      and cover the `extractCSS` status branch.
-- [ ] Cover the `ReleaseExists` default-status error with the same server.
-- [ ] Cover the non-fresh, non-force path of `ensureVersion` with an aged
-      cache entry.
+The original entries in this section are already covered by
+`coverage_extra_test.go`: the `extractCSS` non-200/404 status branch, the
+`ReleaseExists` default-status error, and the non-fresh path of
+`ensureVersion`. Replace them with the branches still shown as uncovered in
+`go tool cover -func`:
+
+- [ ] Cover the branches of `simpleUnifiedDiff` (diff.go, 70.4 percent):
+      a pair of stylesheets large enough to skip Myers, equal lines, a moved
+      or inserted line, a deleted line, and lines that trail in `a` or `b`
+      alone. Add a test that forces `simpleUnifiedDiff` through a large
+      `app.css` pair.
+- [ ] Cover the error branches of `ExportFile` (83.3 percent): the empty
+      directory with a failing `os.Getwd`, `os.MkdirAll` failure, a marshal
+      function that returns an error, and an unwritable output path.
+- [ ] Cover the residual `extract.go` branches: the failed `io.Copy` write in
+      `extractCSS` (download write error), the `copyFileAtomic` close-error
+      branch (72.2 percent), and the `tempPathIn` close-error branch
+      (77.8 percent).
+- [ ] Cover the remaining branches of `TLDRResult.StatString` (75 percent) and
+      `TLDRResult.String` (90.6 percent).
+
+### test(cmd/origin): Cover the RunE error branches
+
+Files:
+- edit `cmd/origin_test.go`
+
+Check: make test
+
+The profile shows `NewOriginCmd` at 88.7 percent. The uncovered lines are the
+error returns inside `RunE`:
+
+- [ ] Cover the cache-initialisation error by pointing the metadata cache at
+      an unwritable location so `cache.New` fails.
+- [ ] Cover the "no Obsidian versions found" error by serving an empty RSS
+      list with an empty cache of extracted CSS.
+- [ ] Cover the origin export error by forcing `ExportFile` to fail, for
+      example with an unwritable output directory.
 
 ### perf(core): Cache selector signatures
 
@@ -95,6 +143,105 @@ Check: make test
 - [ ] Build a map of early-access versions once in `buildRows`.
 - [ ] Consult the map in `applyFilters` instead of scanning `m.result.RSS`
       for each row.
+
+### perf(origin): Download and search ascending with an early stop
+
+Files:
+- edit `internal/core/origin.go`
+- edit `internal/core/sweep.go`
+- edit `cmd/origin.go`
+- edit `internal/core/origin_test.go`
+
+Check: make test
+
+The cold path in `cmd/origin.go` calls `EnsureAllCSS` over every version, which
+downloads each app.css, and then calls `FindOrigin`. `FindOrigin` scans in
+ascending version order, and the first version that contains the target is the
+origin. Today the run downloads every version even when the target appears in
+one of the first few releases.
+
+- [ ] Add `core.FindOriginIncremental(target string, isVariable bool,
+      versions []string, opts SweepOptions) *OriginResult`. It walks the
+      versions in ascending order. For each version it uses an already cached
+      app.css when one is fresh; otherwise it downloads that one version and
+      parses it. It records the first version that contains the target as
+      `Introduced`, marks `Found`, and stops, so versions newer than the origin
+      are never downloaded.
+- [ ] Run `probeReleases` once over the versions that need a download before
+      the loop, so a version with no release is marked unavailable instead of
+      causing a failed download. Pass the availability result into the loop.
+- [ ] Lead `cmd/origin.go` through `FindOriginIncremental` instead of
+      `EnsureAllCSS` plus `FindOrigin`. Keep the `Cache: ...` summary line by
+      having the incremental path build the same `SweepResult` counts.
+- [ ] State the output change in the command help: when the loop stops early,
+      `Versions` lists the versions searched up to and including the origin,
+      not every later version. Update `TestFindOriginReportsScannedVersions`
+      and any test that asserts the full `Versions` list so they match the new
+      `Scanned` and `Versions` values.
+- [ ] Verify with a test that serves two versions and asks for a target found
+      only in the older one: assert the newer version is never downloaded.
+
+### perf(sweep): Persist the unavailable-versions probe result
+
+Files:
+- edit `internal/core/sweep.go`
+- edit `internal/core/extract.go`
+- create `internal/core/probe_cache_test.go`
+
+Check: make test
+
+Every `EnsureAllCSS` run re-sends a HEAD probe for each pending version that
+has no GitHub release, even when nothing changed. About 10 of the 108 public
+desktop versions have no release, so each expired or forced run repeats those
+round trips.
+
+- [ ] Write a small marker file under `CSSDir` that lists the versions found
+      to have no release, keyed by the version string.
+- [ ] Consult the marker in `probeReleases` before sending the HEAD requests,
+      and only probe versions that are new or whose marker entry is older than
+      the configured cache age.
+- [ ] Re-probe a version after the cache age passes so a release that appears
+      later is still picked up. This keeps the guarantee that is currently
+      documented in `sweep.go` and `AGENTS.md`.
+- [ ] Add tests that seed a marker file and assert the unavailable versions
+      are skipped without a network call, and that an aged marker is probed
+      again.
+
+### perf(origin): Add a bounded sweep concurrency flag
+
+Files:
+- edit `cmd/origin.go`
+- edit `cmd/check.go`
+- edit `cmd/origin_test.go`
+
+Check: make test
+
+`SweepOptions.Concurrency` and `ParallelFor` already honour a caller-supplied
+limit, and `DefaultSweepConcurrency` is 8. Expose that knob so users can bound
+the load on GitHub during a cold run.
+
+- [ ] Add a `--concurrency` flag to `origin` and `--compat-sweep` that maps to
+      `SweepOptions.Concurrency` with a default of `DefaultSweepConcurrency`.
+- [ ] Document the flag in the command help and in `docs/CONFIG.md`.
+- [ ] Add a test that passes a concurrency of zero and asserts the default is
+      used, and one that passes a value and asserts `ParallelFor` keeps the
+      in-flight count within that bound.
+
+### perf(origin): Verified no-change notes
+
+These are the options the audit considered and then rejected for the reasons
+shown. Record them so the analysis is not repeated.
+
+- [ ] Probe reuse between the sweep phases is already implemented. Phase one
+      HEAD-probes the pending versions and phase two downloads only the
+      available ones. The probe result cannot be reused for the download,
+      because the GET itself must confirm the release through any redirect.
+- [ ] `EnsureAllCSS` already skips cached-fresh versions before probing, so
+      only genuinely expired or missing versions are touched. No change is
+      planned there.
+- [ ] The cold run downloads every version because the origin answer spans the
+      whole public history. The incremental early stop is the only way to
+      avoid that cost, and it applies only when the target is introduced early.
 
 ### docs: Record the coverage exception
 
