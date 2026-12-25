@@ -424,6 +424,13 @@ func highlightOnCSS(content, plain, query string, style lipgloss.Style) string {
 			out.WriteString(content[ci:])
 			break
 		}
+		if ci >= len(content) {
+			// The plain text runs past the styled content, so no bytes
+			// remain to realise this match. Every pass below consumes at
+			// least one content byte, so stopping here ends the loop
+			// instead of re-finding the same match forever.
+			break
+		}
 		target := pi + idx
 
 		// Advance ci through content to match plain up to target

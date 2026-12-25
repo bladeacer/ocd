@@ -1451,6 +1451,14 @@ func TestDiffUnifiedFileHeaderAndOverrunMatch(t *testing.T) {
 	if got == "" {
 		t.Error("expected output for an advance overrun")
 	}
+
+	// A copy loop that spends its budget on escapes leaves the rest of the
+	// plain text still matching. The outer loop must stop instead of
+	// re-finding the same match and growing the output without end.
+	got = highlightOnCSS("\x1b[31mab", "abcbc", "bc", style)
+	if got == "" {
+		t.Error("expected output for a copy loop overrun with a later match")
+	}
 }
 
 // A PATH without any clipboard utility makes clipboard.WriteAll fail, so the
