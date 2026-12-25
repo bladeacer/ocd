@@ -15,6 +15,92 @@ by `core.EnsureAllCSS` downloading the app.css of every public desktop version.
 
 ## v0.12.0
 
+The memory investigation below runs first. The full test suite currently
+grows past the memory of the host, and every other feature depends on stable
+`make test` and `make cover` runs.
+
+### investigation(test): Find the large memory use in the test suite
+
+Files:
+- create `docs/TEST-MEMORY.md`
+
+Check: a written plan, no code change yet.
+
+Observed behaviour: full-package runs of `go test ./internal/tui/` and merged
+profiles over all packages grew past the memory available on this host and the
+runtime killed the process. Single-package test runs stay small. The cause is
+unconfirmed, so the first step is measurement, not a fix.
+
+Plan of investigation:
+
+- [x] Reproduce with a memory ceiling. Run each package with
+      `GOMEMLIMIT` set and a peak-RSS sampler to record peak RSS per package.
+      Identify which package or test binary grows.
+- [x] Split the suspects. Run `go test ./internal/tui/ -run TestKeys...`
+      group by group. A single test that allocates hundreds of megabytes
+      points at test data; a flat but high baseline across all tests points
+      at package init or lipgloss stylesheet setup.
+- [x] Take a heap profile of the worst binary with
+      `go test ./internal/tui/ -run <suspect> -memprofile mem.out` and read
+      it with `go tool pprof -top`. Look for large retained byte slices,
+      diff strings, or parsed line slices held by test models. A
+      `-memprofile` was not needed: the `go test -timeout` panic stack named
+      the growing loop directly.
+- [x] Check the known heavy paths. `newReadyDiffModel` builds a full model
+      with a rendered viewport per call, `TestKeysRenderUnifiedBranches`
+      renders every parsed line twice, and the side-by-side wrap tests render
+      with narrow widths that force many wrap chunks. Count how many models
+      each test builds and whether any slice keeps growing across loop
+      iterations. These paths are all bounded: the fixtures hold a few
+      hundred bytes and the wrap loops shrink their input each pass.
+- [x] Check the merged coverage runs. `go test -coverpkg=./... ./...` builds
+      one binary with every test in it; the combined binary can exceed the
+      memory of any single package run without any single test being at
+      fault. If that is the case, prefer per-package profiles merged with
+      `gocovmerge`-style tooling over one merged run. Measured with the spin
+      test skipped, every merged binary stays below 35 MB, so the merged runs
+      were never at fault: they only carried the same one bad test.
+- [x] Write the findings to `docs/TEST-MEMORY.md` with the measured numbers,
+      the confirmed cause, and the chosen fix. Only then plan the code
+      change as its own section.
+
+Findings: `docs/TEST-MEMORY.md`. One test spins the `highlightOnCSS` match
+loop when the plain text runs past the styled content, and its binary grows
+to 11.3 GB. With that test skipped, the full tui package peaks at 32 MB and
+every other package below 35 MB. `GOMEMLIMIT` cannot cap the growth because
+the spinning loop keeps its buffer alive.
+
+### fix(tui): Stop the highlightOnCSS match loop on exhausted content
+
+Files:
+- edit `internal/tui/diffmodel.go`
+- edit `internal/tui/keys_test.go`
+
+Check: make test
+
+`highlightOnCSS` spins forever when the plain text runs past the styled
+content, which is the case `TestDiffUnifiedFileHeaderAndOverrunMatch` feeds
+it at `keys_test.go:1450`. The advance loop gives out content short of the
+match, the copy loop cannot move the plain index either, and the outer loop
+finds the same match again on every pass. Numbers and the full trace:
+`docs/TEST-MEMORY.md`.
+
+- [ ] Add a guard at the top of the outer match loop: when a match is found
+      but `ci` has already reached `len(content)`, no bytes remain to realise
+      the match, so stop the loop. Each pass consumes at least one byte of
+      `content`, so the counter must reach the end and the loop must end.
+- [ ] Add a regression case where the copy loop spends its budget on escapes
+      and a later plain tail still matches, for example
+      `highlightOnCSS("\x1b[31mab", "abcbc", "bc", style)`, and assert a
+      non-empty result.
+- [ ] Run the full tui package with the peak-RSS sampler and record a peak
+      below 35 MB. The overrun tests keep their assertions unchanged: both
+      must return non-empty output.
+
+Note: the suite still carries two unrelated `TestGap*` failures in
+`gap_coverage_test.go` and one map-order flake in
+`TestAnalyzeTrickyInputs`. Each needs its own section once this fix lands.
+
 ### refactor(tui): Extract testable key handlers
 
 Files:
@@ -255,45 +341,3 @@ Check: make cover
       `os.Exit` and cannot run in a test process.
 - [ ] Make the `cover` target report per-function coverage so a check can
       assert 100 percent for every other function.
-
-## v0.12.1 (investigation)
-
-### investigation(test): Find the large memory use in the test suite
-
-Files:
-- create `docs/TEST-MEMORY.md`
-
-Check: a written plan, no code change yet.
-
-Observed behaviour: full-package runs of `go test ./internal/tui/` and merged
-profiles over all packages grew past the memory available on this host and the
-runtime killed the process. Single-package test runs stay small. The cause is
-unconfirmed, so the first step is measurement, not a fix.
-
-Plan of investigation:
-
-- [ ] Reproduce with a memory ceiling. Run each package with
-      `GOMEMLIMIT` set and `/usr/bin/time -v` to record peak RSS per package.
-      Identify which package or test binary grows.
-- [ ] Split the suspects. Run `go test ./internal/tui/ -run TestKeys...`
-      group by group. A single test that allocates hundreds of megabytes
-      points at test data; a flat but high baseline across all tests points
-      at package init or lipgloss stylesheet setup.
-- [ ] Take a heap profile of the worst binary with
-      `go test ./internal/tui/ -run <suspect> -memprofile mem.out` and read
-      it with `go tool pprof -top`. Look for large retained byte slices,
-      diff strings, or parsed line slices held by test models.
-- [ ] Check the known heavy paths. `newReadyDiffModel` builds a full model
-      with a rendered viewport per call, `TestKeysRenderUnifiedBranches`
-      renders every parsed line twice, and the side-by-side wrap tests render
-      with narrow widths that force many wrap chunks. Count how many models
-      each test builds and whether any slice keeps growing across loop
-      iterations.
-- [ ] Check the merged coverage runs. `go test -coverpkg=./... ./...` builds
-      one binary with every test in it; the combined binary can exceed the
-      memory of any single package run without any single test being at
-      fault. If that is the case, prefer per-package profiles merged with
-      `gocovmerge`-style tooling over one merged run.
-- [ ] Write the findings to `docs/TEST-MEMORY.md` with the measured numbers,
-      the confirmed cause, and the chosen fix. Only then plan the code
-      change as its own section.
