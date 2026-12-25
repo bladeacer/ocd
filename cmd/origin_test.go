@@ -284,6 +284,75 @@ func TestOriginCmdExecutionFallback(t *testing.T) {
 	}
 }
 
+// A failing working-directory lookup falls back to the export directory
+// written as ".", so the report still lands next to the caller.
+func TestOriginCmdExportDirFallback(t *testing.T) {
+	dir := t.TempDir()
+
+	origWd, _ := os.Getwd()
+	wd, err := os.MkdirTemp("", "ocd-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.Chdir(origWd)
+		_ = os.RemoveAll(wd)
+	}()
+	_ = os.Chdir(wd)
+
+	origCacheDir := cache.CacheDir
+	cache.CacheDir = dir
+	defer func() { cache.CacheDir = origCacheDir }()
+
+	cssDir := filepath.Join(dir, "css")
+	origCSSDir := core.CSSDir
+	core.CSSDir = cssDir
+	defer func() { core.CSSDir = origCSSDir }()
+
+	c, err := cache.New(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("rss_versions", []models.RSSVersion{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("docker_versions", []models.DockerTag{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("electron_versions", models.ElectronMap{}); err != nil {
+		t.Fatal(err)
+	}
+
+	verDir := filepath.Join(cssDir, "1.1.0")
+	if err := os.MkdirAll(verDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(verDir, "app.css"), []byte(".messageBar { color: blue; }"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	origGetwd := getwdFn
+	getwdFn = func() (string, error) { return "", os.ErrPermission }
+	defer func() { getwdFn = origGetwd }()
+
+	cmd := NewOriginCmd()
+	cmd.SetArgs([]string{".messageBar"})
+	output := captureStdout(t, func() {
+		err := cmd.Execute()
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+	})
+
+	if !strings.Contains(output, "Exported:") {
+		t.Errorf("expected Exported in output, got %s", output)
+	}
+	matches, _ := filepath.Glob(filepath.Join(wd, "ocd-origin-*.toml"))
+	if len(matches) != 1 {
+		t.Errorf("expected one exported report in the current directory, got %v", matches)
+	}
+}
+
 func TestOriginCmdWithConfig(t *testing.T) {
 	dir := t.TempDir()
 

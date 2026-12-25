@@ -14,6 +14,10 @@ import (
 	"github.com/bladeacer/ocd/internal/sources"
 )
 
+// getwdFn is a variable so tests can inject a working-directory failure
+// into the export directory fallback.
+var getwdFn = os.Getwd
+
 func NewOriginCmd() *cobra.Command {
 	var format string
 	var output string
@@ -111,7 +115,7 @@ Examples:
 
 			exportDir := output
 			if exportDir == "" {
-				wd, wdErr := os.Getwd()
+				wd, wdErr := getwdFn()
 				if wdErr != nil || wd == "" {
 					exportDir = "."
 				} else {
