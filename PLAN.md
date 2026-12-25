@@ -15,9 +15,9 @@ by `core.EnsureAllCSS` downloading the app.css of every public desktop version.
 
 ## v0.12.0
 
-The memory investigation below runs first. The full test suite currently
-grows past the memory of the host, and every other feature depends on stable
-`make test` and `make cover` runs.
+The memory investigation below ran first. The suite now completes green with
+every binary below a 35 MB peak, so `make test` and `make cover` are stable
+on this host.
 
 ### investigation(test): Find the large memory use in the test suite
 
@@ -103,9 +103,34 @@ one second instead of hanging. The full tui package runs to completion in
 5.3 s at a peak of 35508 kB, and the only remaining failures are the two
 unrelated `TestGap*` defects noted below.
 
-Note: the suite still carries two unrelated `TestGap*` failures in
-`gap_coverage_test.go` and one map-order flake in
-`TestAnalyzeTrickyInputs`. Each needs its own section once this fix lands.
+Note: one map-order flake remains in `TestAnalyzeTrickyInputs`. It needs its
+own section.
+
+### test(tui): Restore the pending z zeroing and the search bar assertion
+
+Files:
+- edit `internal/tui/diffmodel.go`
+- edit `internal/tui/gap_coverage_test.go`
+
+Check: make test
+
+The key handler extraction left two defects behind. `branchScrollToHunk`
+kept a divergent copy of the pending z scroll logic without the zeroing else
+branch that the live pre-extraction path had, so a hunk at or below half the
+viewport height scrolled to the hunk line instead of staying at the top, and
+`TestGapBranchScrollToHunk` failed with `YOffset = 2, want 0`. The search
+bar assertion in `TestGapDiffModelViewBranches` failed because the styled
+placeholder splits the word with escape bytes, which `strings.Contains`
+cannot see through.
+
+- [x] Restore the zeroing else branch in `branchScrollToHunk` so a hunk at
+      or below half the viewport height keeps the offset at 0. This matches
+      `branchPendingZ` and the pre-extraction behaviour, and the redundant
+      `GotoTop` and line-step loop go with it.
+- [x] Strip ANSI with the existing `stripANSI` helper before the search bar
+      assertion, and correct the stale hunk comment in the scroll test.
+- [x] Run the full suite green. All eight packages pass with the sampler
+      attached and no binary above a 35 MB peak.
 
 ### refactor(tui): Extract testable key handlers
 
