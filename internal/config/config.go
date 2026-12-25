@@ -101,6 +101,10 @@ func Resolve() (*Config, error) {
 	return ResolveIn(os.Getwd)
 }
 
+// globalPathFn is the injectable seam for GlobalConfigPath. Tests override
+// it to force the error branch in ResolveIn.
+var globalPathFn = GlobalConfigPath
+
 // ResolveIn is like Resolve but allows the working-directory lookup to be
 // overridden (useful for tests).
 func ResolveIn(getwd func() (string, error)) (*Config, error) {
@@ -109,7 +113,7 @@ func ResolveIn(getwd func() (string, error)) (*Config, error) {
 		return nil, fmt.Errorf("working directory: %w", err)
 	}
 
-	globalPath, err := globalConfigPath()
+	globalPath, err := globalPathFn()
 	if err != nil {
 		return nil, err
 	}
@@ -119,15 +123,24 @@ func ResolveIn(getwd func() (string, error)) (*Config, error) {
 	// Process files from lowest to highest priority so that later files
 	// override earlier ones. Direct command-line flags are applied by the
 	// caller after Resolve returns.
-	return mergeFiles(globalPath, localPath)
+	return mergeFiles(os.Stat, globalPath, localPath)
 }
 
-// globalConfigPath returns the OS-specific location of the global config
+// GlobalConfigPath returns the OS-specific location of the global config
 // file. It honours `$XDG_CONFIG_HOME` and falls back to `~/.config/ocd`.
-func globalConfigPath() (string, error) {
-	base := os.Getenv("XDG_CONFIG_HOME")
+func GlobalConfigPath() (string, error) {
+	return globalConfigPath(os.Getenv, os.UserHomeDir)
+}
+
+// globalConfigPath is the injectable core of GlobalConfigPath. Tests pass
+// fake getenv and home-directory functions so the error branches run.
+func globalConfigPath(
+	getenv func(string) string,
+	userHomeDir func() (string, error),
+) (string, error) {
+	base := getenv("XDG_CONFIG_HOME")
 	if base == "" {
-		home, err := os.UserHomeDir()
+		home, err := userHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("home directory: %w", err)
 		}
@@ -136,13 +149,18 @@ func globalConfigPath() (string, error) {
 	return filepath.Join(base, "ocd", "config.toml"), nil
 }
 
-func mergeFiles(paths ...string) (*Config, error) {
+// mergeFiles loads and merges the config files at paths. The stat function
+// is injectable so tests can trigger the non-NotExist stat error.
+func mergeFiles(
+	stat func(string) (os.FileInfo, error),
+	paths ...string,
+) (*Config, error) {
 	out := &Config{}
 	for _, p := range paths {
 		if p == "" {
 			continue
 		}
-		if _, err := os.Stat(p); err != nil {
+		if _, err := stat(p); err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}

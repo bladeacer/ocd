@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -248,6 +249,61 @@ func TestDiffKeysEmptyNotMerged(t *testing.T) {
 	}
 }
 
+func TestGlobalConfigPathHomeDirError(t *testing.T) {
+	// An empty XDG value forces the home-directory fallback, and a failing
+	// os.UserHomeDir must surface as a "home directory" error.
+	_, err := globalConfigPath(
+		func(string) string { return "" },
+		func() (string, error) { return "", os.ErrPermission },
+	)
+	if err == nil {
+		t.Fatal("expected an error when the home directory lookup fails")
+	}
+	if !contains(err.Error(), "home directory") {
+		t.Errorf("expected a home directory error, got %s", err)
+	}
+}
+
+func TestGlobalConfigPathPrefersXDG(t *testing.T) {
+	path, err := globalConfigPath(
+		func(string) string { return "/xdg" },
+		func() (string, error) { return "", os.ErrPermission },
+	)
+	if err != nil {
+		t.Fatalf("globalConfigPath: %v", err)
+	}
+	want := filepath.Join("/xdg", "ocd", "config.toml")
+	if path != want {
+		t.Errorf("globalConfigPath = %s, want %s", path, want)
+	}
+}
+
+func TestMergeFilesStatError(t *testing.T) {
+	// A non-NotExist stat error must abort the merge, because the file may
+	// carry configuration the caller needs.
+	statErr := fmt.Errorf("permission denied")
+	_, err := mergeFiles(
+		func(string) (os.FileInfo, error) { return nil, statErr },
+		filepath.Join(t.TempDir(), "config.toml"),
+	)
+	if err == nil {
+		t.Fatal("expected an error from a failing stat")
+	}
+	if !contains(err.Error(), "stat config") {
+		t.Errorf("expected a stat config error, got %s", err)
+	}
+}
+
+func TestMergeFilesSkipsMissing(t *testing.T) {
+	cfg, err := mergeFiles(os.Stat, filepath.Join(t.TempDir(), "missing.toml"))
+	if err != nil {
+		t.Fatalf("mergeFiles: %v", err)
+	}
+	if cfg == nil || cfg.TLDR != nil {
+		t.Error("expected an empty config for a missing file")
+	}
+}
+
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(s) > len(substr) && findSubstr(s, substr))
 }
@@ -345,5 +401,21 @@ func TestLocalCacheDaysOverridesGlobal(t *testing.T) {
 	}
 	if got := cfg.CacheDaysOrDefault(14); got != 7 {
 		t.Errorf("CacheDaysOrDefault = %d, want 7 from the local file", got)
+	}
+}
+
+func TestResolveInGlobalPathError(t *testing.T) {
+	// Force the global-path lookup to fail so the error branch in ResolveIn
+	// runs, rather than the successful merge path.
+	orig := globalPathFn
+	globalPathFn = func() (string, error) { return "", os.ErrPermission }
+	defer func() { globalPathFn = orig }()
+
+	_, err := ResolveIn(func() (string, error) { return t.TempDir(), nil })
+	if err == nil {
+		t.Fatal("expected an error when the global config path fails")
+	}
+	if !contains(err.Error(), "permission denied") {
+		t.Errorf("unexpected error: %s", err)
 	}
 }

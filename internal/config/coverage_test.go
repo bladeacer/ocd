@@ -60,7 +60,7 @@ func TestStringWithNothingSet(t *testing.T) {
 }
 
 func TestMergeFilesSkipsMissingPaths(t *testing.T) {
-	cfg, err := mergeFiles("", filepath.Join(t.TempDir(), "nope.toml"))
+	cfg, err := mergeFiles(os.Stat, "", filepath.Join(t.TempDir(), "nope.toml"))
 	if err != nil {
 		t.Fatalf("mergeFiles: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestMergeFilesReadsEveryFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := mergeFiles(a, b)
+	cfg, err := mergeFiles(os.Stat, a, b)
 	if err != nil {
 		t.Fatalf("mergeFiles: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestMergeFilesBadTOML(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := mergeFiles(bad); err == nil {
+	if _, err := mergeFiles(os.Stat, bad); err == nil {
 		t.Error("expected a decode error")
 	}
 }
