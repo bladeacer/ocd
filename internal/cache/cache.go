@@ -59,6 +59,10 @@ func (s *Store) Get(name string, v interface{}) error {
 	return json.Unmarshal(entry.Data, v)
 }
 
+// marshalEntry is a variable so tests can inject a failure into the second
+// marshal step of Set, which cannot fail with normal inputs.
+var marshalEntry = func(e Entry) ([]byte, error) { return json.Marshal(e) }
+
 func (s *Store) Set(name string, v interface{}) error {
 	p := s.path(name)
 	data, err := json.Marshal(v)
@@ -69,7 +73,7 @@ func (s *Store) Set(name string, v interface{}) error {
 		Data:      json.RawMessage(data),
 		Timestamp: time.Now(),
 	}
-	out, err := json.Marshal(entry)
+	out, err := marshalEntry(entry)
 	if err != nil {
 		return err
 	}
@@ -104,4 +108,10 @@ func (s *Store) Clear() error {
 		}
 	}
 	return nil
+}
+
+// NewWithDir builds a Store rooted at an explicit directory. It skips the
+// directory creation so tests can point at a path that cannot be written.
+func NewWithDir(dir string, ttl time.Duration) *Store {
+	return &Store{dir: dir, ttl: ttl}
 }
