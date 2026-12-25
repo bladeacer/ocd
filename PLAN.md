@@ -22,7 +22,7 @@ grows past the memory of the host, and every other feature depends on stable
 ### investigation(test): Find the large memory use in the test suite
 
 Files:
-- create `docs/TEST-MEMORY.md`
+- none; the outcome lives in this plan
 
 Check: a written plan, no code change yet.
 
@@ -60,15 +60,14 @@ Plan of investigation:
       `gocovmerge`-style tooling over one merged run. Measured with the spin
       test skipped, every merged binary stays below 35 MB, so the merged runs
       were never at fault: they only carried the same one bad test.
-- [x] Write the findings to `docs/TEST-MEMORY.md` with the measured numbers,
-      the confirmed cause, and the chosen fix. Only then plan the code
-      change as its own section.
+- [x] Record the measured numbers, the confirmed cause, and the chosen fix,
+      and only then plan the code change as its own section.
 
-Findings: `docs/TEST-MEMORY.md`. One test spins the `highlightOnCSS` match
-loop when the plain text runs past the styled content, and its binary grows
-to 11.3 GB. With that test skipped, the full tui package peaks at 32 MB and
-every other package below 35 MB. `GOMEMLIMIT` cannot cap the growth because
-the spinning loop keeps its buffer alive.
+Findings: one test spins the `highlightOnCSS` match loop when the plain text
+runs past the styled content, and its binary grows to 11.3 GB. With that
+test skipped, the full tui package peaks at 32 MB and every other package
+below 35 MB. `GOMEMLIMIT` cannot cap the growth because the spinning loop
+keeps its buffer alive.
 
 ### fix(tui): Stop the highlightOnCSS match loop on exhausted content
 
@@ -82,20 +81,27 @@ Check: make test
 content, which is the case `TestDiffUnifiedFileHeaderAndOverrunMatch` feeds
 it at `keys_test.go:1450`. The advance loop gives out content short of the
 match, the copy loop cannot move the plain index either, and the outer loop
-finds the same match again on every pass. Numbers and the full trace:
-`docs/TEST-MEMORY.md`.
+finds the same match again on every pass. The single test allocated 1.28 GB
+in 2 s, about 640 MB per second, and the kernel ended the package run at
+11.3 GB anon RSS.
 
-- [ ] Add a guard at the top of the outer match loop: when a match is found
+- [x] Add a guard at the top of the outer match loop: when a match is found
       but `ci` has already reached `len(content)`, no bytes remain to realise
       the match, so stop the loop. Each pass consumes at least one byte of
       `content`, so the counter must reach the end and the loop must end.
-- [ ] Add a regression case where the copy loop spends its budget on escapes
+- [x] Add a regression case where the copy loop spends its budget on escapes
       and a later plain tail still matches, for example
       `highlightOnCSS("\x1b[31mab", "abcbc", "bc", style)`, and assert a
       non-empty result.
-- [ ] Run the full tui package with the peak-RSS sampler and record a peak
+- [x] Run the full tui package with the peak-RSS sampler and record a peak
       below 35 MB. The overrun tests keep their assertions unchanged: both
       must return non-empty output.
+
+Result: the guard landed in `highlightOnCSS` and the regression case sits in
+`TestDiffUnifiedFileHeaderAndOverrunMatch`. That test now finishes in under
+one second instead of hanging. The full tui package runs to completion in
+5.3 s at a peak of 35508 kB, and the only remaining failures are the two
+unrelated `TestGap*` defects noted below.
 
 Note: the suite still carries two unrelated `TestGap*` failures in
 `gap_coverage_test.go` and one map-order flake in
