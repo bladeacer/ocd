@@ -996,8 +996,8 @@ func TestOpenInEditorCustomPager(t *testing.T) {
 		t.Fatal("openInEditor should return a command")
 	}
 	// Running the command through tea.ExecProcess returns an exec msg for
-	// the runtime, which a unit test cannot drive; just assert a command
-	// came back.
+	// the runtime; the cleanup callback is driven through the exec seam in
+	// TestDiffOpenInEditorCleanupAndWriteError.
 	_ = cmd
 }
 
@@ -1459,6 +1459,22 @@ func TestDiffUnifiedFileHeaderAndOverrunMatch(t *testing.T) {
 	if got == "" {
 		t.Error("expected output for a copy loop overrun with a later match")
 	}
+
+	// The advance loop itself runs out of content while plain chars remain
+	// to step over, so the mid-advance break fires.
+	got = highlightOnCSS("\x1b[31ma", "abc", "c", style)
+	if got == "" {
+		t.Error("expected output for a mid-advance overrun")
+	}
+}
+
+// An unknown line kind falls through the render switch to the empty
+// default, so a bad parse can never render stray output.
+func TestDiffRenderUnifiedLineUnknownKind(t *testing.T) {
+	m := &diffModel{}
+	if got := m.renderUnifiedLine(0, parsedLine{kind: lineKind(99)}, false); got != "" {
+		t.Errorf("renderUnifiedLine with an unknown kind = %q, want empty", got)
+	}
 }
 
 // A PATH without any clipboard utility makes clipboard.WriteAll fail, so the
@@ -1536,5 +1552,60 @@ func TestDiffOpenInEditorBranches(t *testing.T) {
 	t.Setenv("OCD_DIFF_PAGER", "cat")
 	if cmd := m.openInEditor(); cmd == nil {
 		t.Error("openInEditor should return a command for a custom pager")
+	}
+}
+
+// The cleanup callbacks run through the exec seam, and a write failure on
+// the temp file returns no command.
+func TestDiffOpenInEditorCleanupAndWriteError(t *testing.T) {
+	m := newReadyDiffModel()
+
+	origExec := execEditorProcess
+	execEditorProcess = func(c *exec.Cmd, fn tea.ExecCallback) tea.Cmd {
+		return func() tea.Msg { return fn(nil) }
+	}
+	t.Cleanup(func() { execEditorProcess = origExec })
+
+	// A delta binary on the PATH wins over the less fallback, and the seam
+	// invokes the cleanup callback that a live program would run after the
+	// pager exits.
+	deltaBin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(deltaBin, "delta"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", deltaBin)
+	t.Setenv("OCD_DIFF_PAGER", "")
+	t.Setenv("EDITOR", "")
+	if cmd := m.openInEditor(); cmd == nil {
+		t.Fatal("openInEditor should return a command when delta is present")
+	} else if msg := cmd(); msg != nil {
+		t.Errorf("the delta cleanup should yield nil, got %v", msg)
+	}
+
+	// A PATH without delta drives the less fallback the same way.
+	empty := t.TempDir()
+	t.Setenv("PATH", empty)
+	if cmd := m.openInEditor(); cmd == nil {
+		t.Fatal("openInEditor should return a command for the less fallback")
+	} else if msg := cmd(); msg != nil {
+		t.Errorf("the less cleanup should yield nil, got %v", msg)
+	}
+
+	// A custom pager drives the final exec branch the same way.
+	t.Setenv("OCD_DIFF_PAGER", "cat")
+	if cmd := m.openInEditor(); cmd == nil {
+		t.Fatal("openInEditor should return a command for a custom pager")
+	} else if msg := cmd(); msg != nil {
+		t.Errorf("the pager cleanup should yield nil, got %v", msg)
+	}
+
+	// A failing write on the temp file returns no command. The temp file
+	// lands in a test directory, so the error path leaks nothing outside it.
+	origWrite := writeTempDiff
+	writeTempDiff = func(*os.File, string) error { return os.ErrPermission }
+	t.Cleanup(func() { writeTempDiff = origWrite })
+	t.Setenv("TMPDIR", t.TempDir())
+	if cmd := m.openInEditor(); cmd != nil {
+		t.Error("expected no command when the temp file write fails")
 	}
 }

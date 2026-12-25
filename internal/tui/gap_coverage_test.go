@@ -227,10 +227,8 @@ func TestGapOpenInEditorSelections(t *testing.T) {
 		t.Error("expected a command for the less path")
 	}
 
-	// Notes on uncovered branches: the WriteString failure branch needs a
-	// fault injecting file handle and is not reachable through this seam.
-	// The tea.ExecProcess terminal handover itself cannot run inside a unit
-	// test, so only the command construction is exercised here.
+	// The write failure and the cleanup callbacks run through the write and
+	// exec seams in TestDiffOpenInEditorCleanupAndWriteError.
 }
 
 func TestGapDiffModelViewBranches(t *testing.T) {

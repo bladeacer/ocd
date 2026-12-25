@@ -1570,13 +1570,24 @@ func (m *diffModel) yankAll() tea.Cmd {
 	}
 }
 
+// writeTempDiff is a variable so tests can inject a write failure into
+// openInEditor.
+var writeTempDiff = func(f *os.File, diff string) error {
+	_, err := f.WriteString(diff)
+	return err
+}
+
+// execEditorProcess is a variable so tests can drive the cleanup callback
+// that tea.ExecProcess runs only inside a live program.
+var execEditorProcess = tea.ExecProcess
+
 func (m *diffModel) openInEditor() tea.Cmd {
 	f, err := os.CreateTemp("", "ocd-diff-*.txt")
 	if err != nil {
 		return nil
 	}
 	tmpPath := f.Name()
-	if _, err := f.WriteString(m.result.Diff); err != nil {
+	if err := writeTempDiff(f, m.result.Diff); err != nil {
 		_ = f.Close()
 		return nil
 	}
@@ -1595,13 +1606,13 @@ func (m *diffModel) openInEditor() tea.Cmd {
 	}
 	if editor == "less" {
 		cmd := exec.Command("less", "-R", tmpPath)
-		return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return execEditorProcess(cmd, func(err error) tea.Msg {
 			_ = os.Remove(tmpPath)
 			return nil
 		})
 	}
 	cmd := exec.Command(editor, tmpPath)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	return execEditorProcess(cmd, func(err error) tea.Msg {
 		_ = os.Remove(tmpPath)
 		return nil
 	})
