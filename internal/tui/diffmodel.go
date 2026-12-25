@@ -1397,16 +1397,13 @@ func (m *diffModel) branchScrollToHunk() (tea.Model, tea.Cmd) {
 	m.pendingG = false
 	if m.pendingZ {
 		m.pendingZ = false
-		m.vp.GotoTop()
 		if len(m.hunkIdx) > 0 {
 			idx := m.hunkIdx[m.currentHunk]
-			m.vp.GotoTop()
-			for i := 0; i < idx; i++ {
-				m.vp.LineDown(1)
-			}
 			half := m.vp.Height / 2
 			if idx > half {
 				m.vp.YOffset = idx - half
+			} else {
+				m.vp.YOffset = 0
 			}
 		}
 	} else {
