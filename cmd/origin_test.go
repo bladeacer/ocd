@@ -521,3 +521,120 @@ func captureStdout(t *testing.T, fn func()) string {
 	_ = r.Close()
 	return buf.String()
 }
+
+// isolateCmd points the metadata cache and CSS cache at temp dirs, so a
+// test controls what the command sees without touching the real cache.
+func isolateCmd(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+
+	origWd, _ := os.Getwd()
+	wd := t.TempDir()
+	t.Cleanup(func() { _ = os.Chdir(origWd) })
+	if err := os.Chdir(wd); err != nil {
+		t.Fatal(err)
+	}
+
+	origCacheDir := cache.CacheDir
+	cache.CacheDir = dir
+	t.Cleanup(func() { cache.CacheDir = origCacheDir })
+
+	origCSSDir := core.CSSDir
+	core.CSSDir = filepath.Join(dir, "css")
+	t.Cleanup(func() { core.CSSDir = origCSSDir })
+
+	return dir
+}
+
+func seedOriginMetadata(t *testing.T, dir string, rss []models.RSSVersion) {
+	t.Helper()
+	c, err := cache.New(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("rss_versions", rss); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("docker_versions", []models.DockerTag{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("electron_versions", models.ElectronMap{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The cache-initialisation error branch fires when the metadata cache cannot
+// be created at its configured location.
+func TestOriginCmdCacheInitError(t *testing.T) {
+	isolateCmd(t)
+
+	// A file where the cache directory must be created makes cache.New fail.
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	origCacheDir := cache.CacheDir
+	cache.CacheDir = blocker
+	t.Cleanup(func() { cache.CacheDir = origCacheDir })
+
+	cmd := NewOriginCmd()
+	cmd.SetArgs([]string{".messageBar"})
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected a cache init error")
+	}
+	if !strings.Contains(err.Error(), "cache init") {
+		t.Errorf("expected a cache init error, got %s", err)
+	}
+}
+
+// An empty RSS list with no cached CSS gives the no-versions error.
+func TestOriginCmdNoVersionsError(t *testing.T) {
+	dir := isolateCmd(t)
+	seedOriginMetadata(t, dir, []models.RSSVersion{})
+
+	cmd := NewOriginCmd()
+	cmd.SetArgs([]string{".messageBar"})
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected a no-versions error")
+	}
+	if !strings.Contains(err.Error(), "no Obsidian versions found") {
+		t.Errorf("expected a no-versions error, got %s", err)
+	}
+}
+
+// An unwritable output directory makes the export fail after the search.
+func TestOriginCmdExportError(t *testing.T) {
+	dir := isolateCmd(t)
+	seedOriginMetadata(t, dir, []models.RSSVersion{
+		{Version: "1.0.0", Type: models.Desktop, IsEarly: false},
+	})
+
+	cssDir := filepath.Join(dir, "css")
+	verDir := filepath.Join(cssDir, "1.0.0")
+	if err := os.MkdirAll(verDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(verDir, "app.css"),
+		[]byte(".messageBar { color: blue; }"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// A read-only directory makes the export write fail.
+	roDir := filepath.Join(dir, "ro")
+	if err := os.Mkdir(roDir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(roDir, 0700) })
+
+	cmd := NewOriginCmd()
+	cmd.SetArgs([]string{".messageBar", "--output", roDir})
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected an export error")
+	}
+	if !strings.Contains(err.Error(), "export origin") {
+		t.Errorf("expected an export origin error, got %s", err)
+	}
+}

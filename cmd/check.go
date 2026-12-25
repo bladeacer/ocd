@@ -21,6 +21,7 @@ func NewCheckCmd() *cobra.Command {
 	var compatSweep bool
 	var noSelectors bool
 	var cacheDays int
+	var concurrency int
 
 	cmd := &cobra.Command{
 		Use:   "check <version> <theme.css>",
@@ -123,7 +124,7 @@ Examples:
 			if compatMode != "" {
 				compatVersions := cachedVersions
 				if compatSweep {
-					compatVersions = sweepAllVersions(cfg, cacheDays, false)
+					compatVersions = sweepAllVersions(cfg, cacheDays, concurrency, false)
 				}
 				if len(compatVersions) > 0 {
 					themeVarNames := core.VariableNames(themeVars)
@@ -192,6 +193,7 @@ Examples:
 	cmd.Flags().BoolVar(&compatSweep, "compat-sweep", false, "Cache app.css for every public desktop version before the compatibility check, so the check covers the whole public history")
 	cmd.Flags().IntVar(&cacheDays, "cache-days", core.DefaultCacheDays, "Days a cached app.css stays fresh before it is downloaded again. 0 disables expiry.")
 	cmd.Flags().BoolVar(&noSelectors, "no-selectors", false, "Skip the selector comparison and its export")
+	cmd.Flags().IntVar(&concurrency, "concurrency", core.DefaultSweepConcurrency, "How many app.css files download at once during --compat-sweep. 0 or less falls back to the default.")
 	return cmd
 }
 
@@ -209,8 +211,9 @@ func marshalSelectors(r *core.SelectorReport, format string) ([]byte, error) {
 
 // sweepAllVersions fetches the public desktop version list and makes sure
 // app.css is cached for every version. It returns the versions that can be
-// searched after the sweep.
-func sweepAllVersions(cfg *config.Config, cacheDays int, force bool) []string {
+// searched after the sweep. A concurrency of zero or less falls back to
+// DefaultSweepConcurrency.
+func sweepAllVersions(cfg *config.Config, cacheDays, concurrency int, force bool) []string {
 	c, err := cache.New(metadataTTL(cacheDays))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cache init: %v\n", err)
@@ -231,10 +234,11 @@ func sweepAllVersions(cfg *config.Config, cacheDays int, force bool) []string {
 	}
 
 	sweep := core.EnsureAllCSS(core.SweepOptions{
-		Versions:  versions,
-		CacheDays: cacheDays,
-		Force:     force,
-		Log:       os.Stderr,
+		Versions:    versions,
+		CacheDays:   cacheDays,
+		Force:       force,
+		Concurrency: concurrency,
+		Log:         os.Stderr,
 	})
 	fmt.Fprintf(os.Stderr, "Cache: %s\n", sweep.String())
 

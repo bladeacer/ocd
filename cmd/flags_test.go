@@ -47,7 +47,7 @@ func TestSweepAllVersionsWithNoVersions(t *testing.T) {
 	useTempCSSDir(t)
 	seedMetadata(t, nil)
 
-	if versions := sweepAllVersions(mustResolveConfig(t), 14, false); len(versions) != 0 {
+	if versions := sweepAllVersions(mustResolveConfig(t), 14, 0, false); len(versions) != 0 {
 		t.Errorf("expected no versions, got %v", versions)
 	}
 }
@@ -63,9 +63,28 @@ func TestSweepAllVersionsWithFreshCache(t *testing.T) {
 	seedCSS(t, "1.0.0", ":root{--a:1}")
 	seedCSS(t, "1.1.0", ":root{--a:1}")
 
-	versions := sweepAllVersions(mustResolveConfig(t), 14, false)
+	versions := sweepAllVersions(mustResolveConfig(t), 14, 0, false)
 	if len(versions) != 2 {
 		t.Errorf("expected both cached versions, got %v", versions)
+	}
+}
+
+// A concurrency of zero falls back to the default in the sweep, and a
+// positive value is passed through. Both runs download nothing here because
+// every version is already cached and fresh.
+func TestSweepAllVersionsConcurrency(t *testing.T) {
+	isolate(t)
+	useTempCSSDir(t)
+	seedMetadata(t, []models.RSSVersion{
+		{Version: "1.0.0", Type: models.Desktop, Date: "2023-01-01"},
+	})
+	seedCSS(t, "1.0.0", ":root{--a:1}")
+
+	for _, conc := range []int{0, 3} {
+		versions := sweepAllVersions(mustResolveConfig(t), 14, conc, false)
+		if len(versions) != 1 {
+			t.Errorf("concurrency %d: expected the cached version, got %v", conc, versions)
+		}
 	}
 }
 
@@ -134,6 +153,8 @@ func TestCommandFlagDefaults(t *testing.T) {
 		{"origin", "format", "toml"},
 		{"origin", "cache-days", "14"},
 		{"origin", "refresh", "false"},
+		{"origin", "concurrency", "8"},
+		{"check", "concurrency", "8"},
 		{"stat", "format", "toml"},
 		{"extract", "refresh", "false"},
 		{"diff", "refresh", "false"},

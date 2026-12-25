@@ -19,6 +19,7 @@ func NewOriginCmd() *cobra.Command {
 	var output string
 	var refresh bool
 	var cacheDays int
+	var concurrency int
 
 	cmd := &cobra.Command{
 		Use:   "origin <selector|variable>",
@@ -27,10 +28,13 @@ func NewOriginCmd() *cobra.Command {
 the earliest version where the given selector or CSS variable was first
 introduced.
 
-The command caches app.css for every public desktop version on demand, so
-the answer covers the whole public history instead of the few versions that
-happen to be cached already. The first run downloads every release and takes
-some time. Later runs reuse the cache.
+Introduced: the command caches app.css for every public desktop version on
+demand, so the answer covers the whole public history instead of the few
+versions that happen to be cached already. The command works in ascending
+version order and stops at the earliest version that contains the target.
+When the origin is found early, the newer versions are never downloaded, so
+the first run only downloads as far as the origin. When the target is not
+found, every version is downloaded. Later runs reuse the cache.
 
 Cached app.css is reused for 14 days. After that it is downloaded again. Use
 --cache-days to change the age, --refresh to download everything again now,
@@ -94,23 +98,21 @@ Examples:
 				return fmt.Errorf("no Obsidian versions found: %w", fetchResult.Error)
 			}
 
-			// Cache every version so the search covers the whole public
-			// history, not only the versions that happen to be cached.
-			sweep := core.EnsureAllCSS(core.SweepOptions{
-				Versions:  versions,
-				CacheDays: cacheDays,
-				Force:     refresh,
-				Log:       os.Stderr,
+			// Search in ascending order, downloading each version as it is
+			// needed, so an early origin never downloads newer versions.
+			originResult, sweep := core.FindOriginIncremental(target, isVariable, versions, core.SweepOptions{
+				CacheDays:   cacheDays,
+				Force:       refresh,
+				Concurrency: concurrency,
+				Log:         os.Stderr,
 			})
 			fmt.Fprintf(os.Stderr, "Cache: %s\n", sweep.String())
-
-			originResult := core.FindOrigin(target, isVariable, versions)
 			fmt.Print(originResult.String())
 
 			exportDir := output
 			if exportDir == "" {
 				wd, wdErr := os.Getwd()
-				if wdErr != nil {
+				if wdErr != nil || wd == "" {
 					exportDir = "."
 				} else {
 					exportDir = wd
@@ -132,6 +134,7 @@ Examples:
 	cmd.Flags().StringVarP(&output, "output", "o", "", "Output directory (supports ~, $HOME, $XDG_CONFIG_HOME). Defaults to cwd.")
 	cmd.Flags().BoolVarP(&refresh, "refresh", "r", false, "Force refresh metadata cache and download every app.css again")
 	cmd.Flags().IntVar(&cacheDays, "cache-days", core.DefaultCacheDays, "Days a cached app.css stays fresh before it is downloaded again. 0 disables expiry.")
+	cmd.Flags().IntVar(&concurrency, "concurrency", core.DefaultSweepConcurrency, "How many app.css files download at once. 0 or less falls back to the default.")
 	return cmd
 }
 

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"gopkg.in/yaml.v3"
@@ -169,6 +170,119 @@ func FindOrigin(target string, isVariable bool, versions []string) *OriginResult
 		}
 	}
 	return result
+}
+
+// FindOriginIncremental walks versions in ascending order and searches for
+// the earliest version where target was first introduced. It downloads and
+// searches one version at a time, so when the target is found the remaining
+// newer versions are never downloaded.
+//
+// For each version a fresh cached app.css is reused when opts.TTL() allows it
+// and opts.Force is not set. Otherwise that single version is downloaded with
+// ExtractCSSForce and cached. A version with no GitHub release is recorded as
+// unavailable in the returned sweep result and does not stop the run.
+//
+// The first return value mirrors FindOrigin: Versions lists the searched
+// versions that contain the target, and the search stops at the origin, so
+// Versions holds at most the versions up to and including the origin. The
+// second return value summarises the cache work so a caller can print the
+// same summary line as a full sweep.
+func FindOriginIncremental(target string, isVariable bool, versions []string, opts SweepOptions) (*OriginResult, *SweepResult) {
+	kind := "selector"
+	if isVariable {
+		kind = "variable"
+	}
+
+	origin := &OriginResult{
+		Target: target,
+		Kind:   kind,
+		Found:  false,
+	}
+	sweep := &SweepResult{}
+	sorted := SortVersions(versions)
+	sweep.Requested = len(sorted)
+	ttl := opts.TTL()
+
+	for i, v := range sorted {
+		done := i + 1
+		css, status := readCSSForOrigin(v, ttl, opts.Force, sweep)
+		if opts.Log != nil {
+			writeSweepLine(opts.Log, done, len(sorted), v, status, nil)
+		}
+		if css == nil {
+			continue
+		}
+
+		var present bool
+		if isVariable {
+			present = ContainsVariable(string(css), target)
+		} else {
+			present = ContainsSelector(string(css), target)
+		}
+		if present {
+			origin.Versions = append(origin.Versions, v)
+			if !origin.Found {
+				origin.Introduced = v
+				origin.Found = true
+			}
+		}
+		origin.Scanned++
+		if origin.Found {
+			// The origin is the earliest version with the target, so the
+			// remaining newer versions cannot change the answer.
+			break
+		}
+	}
+
+	if opts.Progress != nil {
+		opts.Progress(sweep)
+	}
+	return origin, sweep
+}
+
+// readCSSForOrigin returns the CSS bytes to search for one version, reusing
+// the cache when it is fresh and downloading a single version otherwise. A
+// nil slice means the version could not be searched. The returned status is
+// what the run did with the version, matching the SweepStatus values.
+// readCSSFile is a variable so tests can inject a read failure after a
+// successful download, which cannot be staged through the filesystem alone.
+var readCSSFile = os.ReadFile
+
+func readCSSForOrigin(version string, ttl time.Duration, force bool, sweep *SweepResult) ([]byte, SweepStatus) {
+	if !force && CSSFresh(version, ttl) {
+		sweep.Cached++
+		css, err := readCSSFile(CSSPath(version))
+		if err != nil {
+			// Present but unreadable counts as a failure, so the caller
+			// knows the answer may be incomplete.
+			sweep.Cached--
+			sweep.Failed++
+			sweep.FailedVersions = append(sweep.FailedVersions, version)
+			return nil, SweepFailed
+		}
+		return css, SweepCached
+	}
+	status, err := ensureVersion(version, 0, true)
+	switch status {
+	case SweepUnavailable:
+		sweep.Unavailable++
+		sweep.UnavailableVersions = append(sweep.UnavailableVersions, version)
+		return nil, SweepUnavailable
+	case SweepFailed:
+		sweep.Failed++
+		sweep.FailedVersions = append(sweep.FailedVersions, version)
+		return nil, SweepFailed
+	}
+	sweep.Downloaded++
+	sweep.DownloadedVersions = append(sweep.DownloadedVersions, version)
+	css, err := readCSSFile(CSSPath(version))
+	if err != nil {
+		sweep.Downloaded--
+		sweep.Failed++
+		sweep.FailedVersions = append(sweep.FailedVersions, version)
+		return nil, SweepFailed
+	}
+	return css, SweepDownloaded
 }
 
 // String renders the result for stdout.
