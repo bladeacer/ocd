@@ -194,8 +194,8 @@ func EnsureAllCSS(opts SweepOptions) *SweepResult {
 // returns the versions to download and the versions to skip, both in
 // ascending order. Versions recorded in the unavailable marker and younger
 // than ttl are skipped without a network call. A ttl of zero or less means
-// markers never expire. A version found to have a release loses its marker
-// entry.
+// markers never expire. A recorded version is probed again once its marker
+// entry ages out, so a release that appears later is still picked up.
 func probeReleases(versions []string, concurrency int, ttl time.Duration) (available, skipped []string) {
 	if len(versions) == 0 {
 		return nil, nil
@@ -215,18 +215,13 @@ func probeReleases(versions []string, concurrency int, ttl time.Duration) (avail
 		}
 	})
 
-	// Record fresh misses and drop markers for versions that now have a
-	// release. Both writes are best effort.
+	// Record fresh misses. A version recorded in the marker is always
+	// marked for skip in the probe loop above, so one run can never see a
+	// version as both known and available. Entries leave the marker when
+	// they age out, and the version is probed again then.
 	for i, v := range versions {
 		if skip[i] && !marker.known(v) {
 			marker.add(v)
-		}
-		if !skip[i] && marker.known(v) {
-			// Unreachable in practice: a known version is always marked
-			// for skip in the probe loop above, so remove never fires
-			// here. The removal path is covered through the probe seam in
-			// probe_cache_test.go instead.
-			marker.remove(v)
 		}
 	}
 	if marker.hasChanges() {
