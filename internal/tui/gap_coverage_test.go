@@ -149,7 +149,8 @@ func TestGapBranchScrollToHunk(t *testing.T) {
 		t.Errorf("YOffset = %d, want 0 for a hunk near the top", m.vp.YOffset)
 	}
 
-	// A hunk far down past half the viewport offsets by half.
+	// A hunk at or below half the viewport height zeroes the offset, so the
+	// hunk header stays visible with the file header above it.
 	r := sampleDiffResultGap()
 	pad := strings.Repeat("context\n", 20)
 	r.Diff = "--- a/app.css\n+++ b/app.css\n@@ -1,3 +1,4 @@\n" + pad + "added line\n"
@@ -252,7 +253,9 @@ func TestGapDiffModelViewBranches(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.build()
 	m.searchMode = true
-	if v := m.View(); !strings.Contains(v, "Search") {
+	// The styled placeholder puts escape bytes inside the word, so the
+	// assertion reads the plain text.
+	if v := m.View(); !strings.Contains(stripANSI(v), "Search") {
 		t.Errorf("expected a search bar in the view, got:\n%s", v)
 	}
 }
