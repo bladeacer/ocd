@@ -55,6 +55,10 @@ type model struct {
 
 	selectedVersion string
 
+	// earlyAccess caches which versions are marked early access. buildRows
+	// fills it once so applyFilters can use a lookup instead of a scan.
+	earlyAccess map[string]bool
+
 	err   error
 	width int
 }
@@ -203,13 +207,17 @@ func (m *model) handleLoadingKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-
 	if m.showHelp {
 		m.showHelp = false
 		return m, nil
 	}
 
+	return m.handleTableKeyBranch(msg.String(), msg)
+}
+
+// handleTableKeyBranch runs one branch of the table key switch. key is the
+// string form of msg so tests can drive each branch with a plain string.
+func (m *model) handleTableKeyBranch(key string, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q", keyCtrlC:
 		return m, tea.Quit
@@ -254,7 +262,13 @@ func (m *model) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) handleSearchKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	return m.handleSearchKeyBranch(msg.String(), msg)
+}
+
+// handleSearchKeyBranch runs one branch of the search key switch. key is the
+// string form of msg so tests can drive each branch with a plain string.
+func (m *model) handleSearchKeyBranch(key string, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch key {
 	case keyEscape, keyCtrlC:
 		m.state = stateTable
 		m.searchQuery = ""
@@ -288,7 +302,7 @@ func (m *model) handleSearchKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if len(msg.String()) == 1 {
+	if len(key) == 1 {
 		m.searchIn, _ = m.searchIn.Update(msg)
 		m.searchQuery = m.searchIn.Value()
 		m.applyFilters()
@@ -299,7 +313,13 @@ func (m *model) handleSearchKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	return m.handleConfirmKeyBranch(msg.String())
+}
+
+// handleConfirmKeyBranch runs one branch of the confirm key switch. key is the
+// string form of msg so tests can drive each branch with a plain string.
+func (m *model) handleConfirmKeyBranch(key string) (tea.Model, tea.Cmd) {
+	switch key {
 	case "y", keyEnter:
 		return m, tea.Quit
 	case "n", keyEscape, "q":
@@ -332,14 +352,18 @@ func (m *model) applyFilters() {
 			continue
 		}
 		if !m.showEarlyAccess {
-			var isEarly bool
-			for _, v := range m.result.RSS {
-				if v.Version == version {
-					isEarly = v.IsEarly
-					break
+			// buildRows fills earlyAccess once. If rows were set without
+			// buildRows, fill the lookup on first use to keep the old
+			// scan behaviour.
+			if m.earlyAccess == nil {
+				m.earlyAccess = make(map[string]bool)
+				for _, v := range m.result.RSS {
+					if v.IsEarly {
+						m.earlyAccess[v.Version] = true
+					}
 				}
 			}
-			if isEarly {
+			if m.earlyAccess[version] {
 				continue
 			}
 		}
@@ -408,6 +432,7 @@ func (m *model) buildRows() {
 	})
 
 	seen := make(map[string]bool)
+	early := make(map[string]bool)
 
 	for idx, rss := range rssVersions {
 		v := rss.Version
@@ -416,6 +441,9 @@ func (m *model) buildRows() {
 			continue
 		}
 		seen[key] = true
+		if rss.IsEarly {
+			early[v] = true
+		}
 
 		elV := rss.Electron
 		crV := naStr
@@ -459,6 +487,7 @@ func (m *model) buildRows() {
 
 	m.rows = rows
 	m.filtered = rows
+	m.earlyAccess = early
 }
 
 func (m *model) updateTableDimensions() {

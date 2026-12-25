@@ -482,6 +482,19 @@ func highlightOnCSS(content, plain, query string, style lipgloss.Style) string {
 }
 
 func (m *diffModel) renderUnified(b *strings.Builder) {
+	activeStart, activeEnd := m.activeRange()
+
+	for i, pl := range m.parsed {
+		atActive := i >= activeStart && i < activeEnd
+		b.WriteString(m.renderUnifiedLine(i, pl, atActive))
+		b.WriteString("\n")
+	}
+}
+
+// renderUnifiedLine renders one line of the unified view. It is the extracted
+// form of the per-kind switch inside renderUnified so tests can call each
+// branch directly.
+func (m *diffModel) renderUnifiedLine(i int, pl parsedLine, atActive bool) string {
 	hl := lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#eab308", Dark: "#854d0e"})
 	currMatch := lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#ef4444", Dark: "#b91c1c"})
 	addBg := lipgloss.AdaptiveColor{Light: "#dcfce7", Dark: "#0a2e0a"}
@@ -491,119 +504,113 @@ func (m *diffModel) renderUnified(b *strings.Builder) {
 	hunkFg := lipgloss.AdaptiveColor{Light: "#7c3aed", Dark: "#a78bfa"}
 	fileFg := lipgloss.AdaptiveColor{Light: "#4f46e5", Dark: "#6366f1"}
 
-	activeStart, activeEnd := m.activeRange()
-
-	for i, pl := range m.parsed {
-		var line string
-		atActive := i >= activeStart && i < activeEnd
-
-		switch pl.kind {
-		case lineContext:
-			displayText := pl.text
-			if len(displayText) > 0 && displayText[0] == ' ' {
-				displayText = displayText[1:]
-			}
-			content := highlightCSSLine(displayText)
-			nums := lineNums(pl)
-			if m.searchQ != "" && strings.Contains(strings.ToLower(displayText), strings.ToLower(m.searchQ)) {
-				style := hl
-				if m.searchMatchCurr >= 0 && m.searchMatchCurr < len(m.searchMatchIdxs) && m.searchMatchIdxs[m.searchMatchCurr] == i {
-					style = currMatch
-				}
-				content = highlightOnCSS(content, displayText, m.searchQ, style)
-			}
-			if atActive {
-				s := lipgloss.NewStyle().Background(activeHunkBg)
-				line = s.Render(fmt.Sprintf("%s | %s", nums, content))
-			} else {
-				s := lipgloss.NewStyle().Faint(true)
-				line = s.Render(fmt.Sprintf("%s | %s", nums, content))
-			}
-		case lineAdd:
-			displayText := pl.text
-			if len(displayText) > 0 && displayText[0] == '+' {
-				displayText = displayText[1:]
-			}
-			content := highlightCSSLine(displayText)
-			nums := lineNums(pl)
-			if m.searchQ != "" && strings.Contains(strings.ToLower(displayText), strings.ToLower(m.searchQ)) {
-				style := hl
-				if m.searchMatchCurr >= 0 && m.searchMatchCurr < len(m.searchMatchIdxs) && m.searchMatchIdxs[m.searchMatchCurr] == i {
-					style = currMatch
-				}
-				content = highlightOnCSS(content, displayText, m.searchQ, style)
-			}
-			if atActive {
-				s := lipgloss.NewStyle().Background(addBg)
-				line = s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
-			} else {
-				s := lipgloss.NewStyle().Faint(true).Background(addBg)
-				line = s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
-			}
-		case lineDel:
-			displayText := pl.text
-			if len(displayText) > 0 && displayText[0] == '-' {
-				displayText = displayText[1:]
-			}
-			content := highlightCSSLine(displayText)
-			nums := lineNums(pl)
-			if m.searchQ != "" && strings.Contains(strings.ToLower(displayText), strings.ToLower(m.searchQ)) {
-				style := hl
-				if m.searchMatchCurr >= 0 && m.searchMatchCurr < len(m.searchMatchIdxs) && m.searchMatchIdxs[m.searchMatchCurr] == i {
-					style = currMatch
-				}
-				content = highlightOnCSS(content, displayText, m.searchQ, style)
-			}
-			if atActive {
-				s := lipgloss.NewStyle().Background(delBg)
-				line = s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
-			} else {
-				s := lipgloss.NewStyle().Faint(true).Background(delBg)
-				line = s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
-			}
-		case lineHunkHeader:
-			text := fmt.Sprintf("  %s", pl.text)
-			if m.searchQ != "" && strings.Contains(strings.ToLower(text), strings.ToLower(m.searchQ)) {
-				style := hl
-				if m.searchMatchCurr >= 0 && m.searchMatchCurr < len(m.searchMatchIdxs) && m.searchMatchIdxs[m.searchMatchCurr] == i {
-					style = currMatch
-				}
-				text = highlightSubstring(text, m.searchQ, style)
-			}
-			if atActive {
-				s := lipgloss.NewStyle().Foreground(hunkFg).Bold(true).Background(activeHunkBg)
-				line = s.Render(text)
-				if len(m.hunkIdx) > 0 && m.currentHunk < len(m.hunkIdx) && i == m.hunkIdx[m.currentHunk] {
-					s = lipgloss.NewStyle().Foreground(hunkFg).Bold(true).Background(activeLineBg)
-					line = s.Render(text)
-				}
-			} else {
-				s := lipgloss.NewStyle().Foreground(hunkFg).Bold(true)
-				line = s.Render(text)
-			}
-		case lineFileHeader:
-			text := fmt.Sprintf("  %s", pl.text)
-			if m.searchQ != "" && strings.Contains(strings.ToLower(text), strings.ToLower(m.searchQ)) {
-				style := hl
-				if m.searchMatchCurr >= 0 && m.searchMatchCurr < len(m.searchMatchIdxs) && m.searchMatchIdxs[m.searchMatchCurr] == i {
-					style = currMatch
-				}
-				text = highlightSubstring(text, m.searchQ, style)
-			}
-			if atActive {
-				s := lipgloss.NewStyle().Foreground(fileFg).Background(activeHunkBg)
-				line = s.Render(text)
-			} else {
-				s := lipgloss.NewStyle().Foreground(fileFg)
-				line = s.Render(text)
-			}
-		case lineEmpty:
-			line = ""
+	highlightStyle := func(i int) lipgloss.Style {
+		if m.searchMatchCurr >= 0 && m.searchMatchCurr < len(m.searchMatchIdxs) && m.searchMatchIdxs[m.searchMatchCurr] == i {
+			return currMatch
 		}
-
-		b.WriteString(line)
-		b.WriteString("\n")
+		return hl
 	}
+
+	switch pl.kind {
+	case lineContext:
+		return m.renderUnifiedContextLine(pl, i, atActive, highlightStyle(i), activeHunkBg)
+	case lineAdd:
+		return m.renderUnifiedAddLine(pl, i, atActive, highlightStyle(i), addBg, activeHunkBg)
+	case lineDel:
+		return m.renderUnifiedDelLine(pl, i, atActive, highlightStyle(i), delBg, activeHunkBg)
+	case lineHunkHeader:
+		return m.renderUnifiedHunkLine(pl, i, atActive, highlightStyle(i), hunkFg, activeHunkBg, activeLineBg)
+	case lineFileHeader:
+		return m.renderUnifiedFileLine(pl, i, atActive, highlightStyle(i), fileFg, activeHunkBg)
+	case lineEmpty:
+		return ""
+	}
+	return ""
+}
+
+func (m *diffModel) renderUnifiedContextLine(pl parsedLine, i int, atActive bool, hl lipgloss.Style, activeHunkBg lipgloss.AdaptiveColor) string {
+	displayText := pl.text
+	if len(displayText) > 0 && displayText[0] == ' ' {
+		displayText = displayText[1:]
+	}
+	content := highlightCSSLine(displayText)
+	nums := lineNums(pl)
+	if m.searchQ != "" && strings.Contains(strings.ToLower(displayText), strings.ToLower(m.searchQ)) {
+		content = highlightOnCSS(content, displayText, m.searchQ, hl)
+	}
+	if atActive {
+		s := lipgloss.NewStyle().Background(activeHunkBg)
+		return s.Render(fmt.Sprintf("%s | %s", nums, content))
+	}
+	s := lipgloss.NewStyle().Faint(true)
+	return s.Render(fmt.Sprintf("%s | %s", nums, content))
+}
+
+func (m *diffModel) renderUnifiedAddLine(pl parsedLine, i int, atActive bool, hl lipgloss.Style, addBg, activeHunkBg lipgloss.AdaptiveColor) string {
+	displayText := pl.text
+	if len(displayText) > 0 && displayText[0] == '+' {
+		displayText = displayText[1:]
+	}
+	content := highlightCSSLine(displayText)
+	nums := lineNums(pl)
+	if m.searchQ != "" && strings.Contains(strings.ToLower(displayText), strings.ToLower(m.searchQ)) {
+		content = highlightOnCSS(content, displayText, m.searchQ, hl)
+	}
+	if atActive {
+		s := lipgloss.NewStyle().Background(addBg)
+		return s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
+	}
+	s := lipgloss.NewStyle().Faint(true).Background(addBg)
+	return s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
+}
+
+func (m *diffModel) renderUnifiedDelLine(pl parsedLine, i int, atActive bool, hl lipgloss.Style, delBg, activeHunkBg lipgloss.AdaptiveColor) string {
+	displayText := pl.text
+	if len(displayText) > 0 && displayText[0] == '-' {
+		displayText = displayText[1:]
+	}
+	content := highlightCSSLine(displayText)
+	nums := lineNums(pl)
+	if m.searchQ != "" && strings.Contains(strings.ToLower(displayText), strings.ToLower(m.searchQ)) {
+		content = highlightOnCSS(content, displayText, m.searchQ, hl)
+	}
+	if atActive {
+		s := lipgloss.NewStyle().Background(delBg)
+		return s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
+	}
+	s := lipgloss.NewStyle().Faint(true).Background(delBg)
+	return s.Render(fmt.Sprintf("%s |%s%s", nums, string(pl.text[0]), content))
+}
+
+func (m *diffModel) renderUnifiedHunkLine(pl parsedLine, i int, atActive bool, hl lipgloss.Style, hunkFg, activeHunkBg, activeLineBg lipgloss.AdaptiveColor) string {
+	text := fmt.Sprintf("  %s", pl.text)
+	if m.searchQ != "" && strings.Contains(strings.ToLower(text), strings.ToLower(m.searchQ)) {
+		text = highlightSubstring(text, m.searchQ, hl)
+	}
+	if atActive {
+		s := lipgloss.NewStyle().Foreground(hunkFg).Bold(true).Background(activeHunkBg)
+		line := s.Render(text)
+		if len(m.hunkIdx) > 0 && m.currentHunk < len(m.hunkIdx) && i == m.hunkIdx[m.currentHunk] {
+			s = lipgloss.NewStyle().Foreground(hunkFg).Bold(true).Background(activeLineBg)
+			line = s.Render(text)
+		}
+		return line
+	}
+	s := lipgloss.NewStyle().Foreground(hunkFg).Bold(true)
+	return s.Render(text)
+}
+
+func (m *diffModel) renderUnifiedFileLine(pl parsedLine, i int, atActive bool, hl lipgloss.Style, fileFg, activeHunkBg lipgloss.AdaptiveColor) string {
+	text := fmt.Sprintf("  %s", pl.text)
+	if m.searchQ != "" && strings.Contains(strings.ToLower(text), strings.ToLower(m.searchQ)) {
+		text = highlightSubstring(text, m.searchQ, hl)
+	}
+	if atActive {
+		s := lipgloss.NewStyle().Foreground(fileFg).Background(activeHunkBg)
+		return s.Render(text)
+	}
+	s := lipgloss.NewStyle().Foreground(fileFg)
+	return s.Render(text)
 }
 
 func lineNums(pl parsedLine) string {
@@ -1100,269 +1107,69 @@ func (m *diffModel) scrollToMatch() {
 }
 
 func (m *diffModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+	return m.handleNormalKeyBranch(msg.String(), msg)
+}
 
+// handleNormalKeyBranch runs one branch of the normal mode key switch. key is
+// the string form of msg so tests can drive each branch with a plain string.
+func (m *diffModel) handleNormalKeyBranch(key string, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.showHelp {
-		m.showHelp = false
-		m.count = 0
-		return m, nil
+		return m.branchCloseHelp()
 	}
 
 	if m.exportAsk {
-		switch key {
-		case "t", "j", "y", "T", "J", "Y":
-			switch key {
-			case "t", "T":
-				m.exportFormat = "toml"
-			case "j", "J":
-				m.exportFormat = "json"
-			case "y", "Y":
-				m.exportFormat = "yaml"
-			}
-			m.exportAsk = false
-			m.computeTLDR()
-			return m, tea.Quit
-		case keyEscape:
-			m.exportAsk = false
-			m.count = 0
-			return m, nil
-		case "q", keyCtrlC:
-			m.exportAsk = false
-			m.count = 0
-			return m, tea.Quit
-		}
-		m.count = 0
-		return m, nil
+		return m.branchExportAsk(key)
 	}
 
 	if keyMatch(key, m.keybinds["quit"]) || key == keyCtrlC {
-		m.pendingG = false
-		m.pendingZ = false
-		return m, tea.Quit
+		return m.branchQuit()
 	}
 
 	if key == keyEscape {
-		m.pendingG = false
-		m.pendingZ = false
-		if m.searchMode {
-			m.searchMode = false
-			m.searchQ = ""
-			m.searchIn.Blur()
-			m.refreshViewport()
-		}
-		return m, nil
+		return m.branchEscape()
 	}
 
 	if m.pendingZ {
-		m.pendingZ = false
-		m.pendingG = false
-		switch {
-		case keyMatch(key, m.keybinds["scroll_to_hunk"]):
-			if len(m.hunkIdx) > 0 {
-				idx := m.hunkIdx[m.currentHunk]
-				half := m.vp.Height / 2
-				if idx > half {
-					m.vp.YOffset = idx - half
-				} else {
-					m.vp.YOffset = 0
-				}
-			}
-			m.count = 0
-			return m, nil
-		case keyMatch(key, m.keybinds["scroll_to_top"]):
-			if len(m.hunkIdx) > 0 {
-				m.vp.YOffset = m.hunkIdx[m.currentHunk]
-			}
-			m.count = 0
-			return m, nil
-		case keyMatch(key, m.keybinds["scroll_to_bottom"]):
-			if len(m.hunkIdx) > 0 {
-				idx := m.hunkIdx[m.currentHunk]
-				h := m.vp.Height
-				if idx >= h-1 {
-					m.vp.YOffset = idx - h + 1
-				} else {
-					m.vp.YOffset = 0
-				}
-			}
-			m.count = 0
-			return m, nil
-		}
-		m.count = 0
-		return m, nil
+		return m.branchPendingZ(key)
 	}
 
 	switch {
 	case keyMatch(key, m.keybinds["prev_hunk"]):
-		m.pendingG = false
-		m.count = 0
-		m.prevHunk()
-		return m, nil
+		return m.branchPrevHunk()
 	case keyMatch(key, m.keybinds["next_hunk"]):
-		m.pendingG = false
-		m.count = 0
-		m.nextHunk()
-		return m, nil
-
+		return m.branchNextHunk()
 	case keyMatch(key, m.keybinds["next_search"]):
-		m.pendingG = false
-		m.pendingZ = false
-		m.pendingY = false
-		if m.searchQ != "" && len(m.searchMatchIdxs) > 0 {
-			m.searchMatchCurr = (m.searchMatchCurr + 1) % len(m.searchMatchIdxs)
-			m.render()
-			m.vp.SetContent(m.content)
-			m.scrollToMatch()
-			m.count = 0
-			return m, nil
-		}
-		m.count = 0
-		return m, nil
+		return m.branchNextSearch()
 	case keyMatch(key, m.keybinds["prev_search"]):
-		m.pendingG = false
-		m.pendingZ = false
-		m.pendingY = false
-		if m.searchQ != "" && len(m.searchMatchIdxs) > 0 {
-			m.searchMatchCurr = (m.searchMatchCurr - 1 + len(m.searchMatchIdxs)) % len(m.searchMatchIdxs)
-			m.render()
-			m.vp.SetContent(m.content)
-			m.scrollToMatch()
-			m.count = 0
-			return m, nil
-		}
-		n := m.count
-		n = max(n, 1)
-		for i := 0; i < n; i++ {
-			m.prevHunk()
-		}
-		m.count = 0
-		return m, nil
-
+		return m.branchPrevSearch()
 	case keyMatch(key, m.keybinds["scroll_down"]):
-		m.pendingG = false
-		n := m.count
-		n = max(n, 1)
-		m.vp.LineDown(n)
-		m.count = 0
-		return m, nil
-
+		return m.branchScrollDown()
 	case keyMatch(key, m.keybinds["scroll_up"]):
-		m.pendingG = false
-		n := m.count
-		n = max(n, 1)
-		m.vp.LineUp(n)
-		m.count = 0
-		return m, nil
-
+		return m.branchScrollUp()
 	case keyMatch(key, m.keybinds["toggle_side"]):
-		m.pendingG = false
-		m.sideBySide = !m.sideBySide
-		yOff := m.vp.YOffset
-		m.render()
-		m.vp.SetContent(m.content)
-		if yOff > 0 && yOff < len(m.parsed) {
-			m.vp.YOffset = yOff
-		}
-		return m, nil
-
+		return m.branchToggleSide()
 	case key == "g":
-		m.pendingZ = false
-		if m.pendingG {
-			m.pendingG = false
-			m.vp.GotoTop()
-		} else {
-			m.pendingG = true
-		}
-		m.count = 0
-		return m, nil
+		return m.branchPendingG()
 	case key == "G":
-		m.pendingG = false
-		m.pendingZ = false
-		m.vp.GotoBottom()
-		m.count = 0
-		return m, nil
-
+		return m.branchGotoBottom()
 	case keyMatch(key, m.keybinds["scroll_to_hunk"]):
-		m.pendingG = false
-		if m.pendingZ {
-			m.pendingZ = false
-			m.vp.GotoTop()
-			if len(m.hunkIdx) > 0 {
-				idx := m.hunkIdx[m.currentHunk]
-				m.vp.GotoTop()
-				for i := 0; i < idx; i++ {
-					m.vp.LineDown(1)
-				}
-				half := m.vp.Height / 2
-				if idx > half {
-					m.vp.YOffset = idx - half
-				}
-			}
-		} else {
-			m.pendingZ = true
-		}
-		m.count = 0
-		return m, nil
-
+		return m.branchScrollToHunk()
 	case key == "/":
-		m.pendingG = false
-		m.pendingZ = false
-		m.searchMode = true
-		m.searchIn.Focus()
-		m.searchIn.SetValue("")
-		m.searchQ = ""
-		m.refreshViewport()
-		return m, nil
-
+		return m.branchEnterSearch()
 	case keyMatch(key, m.keybinds["yank"]):
-		m.pendingG = false
-		m.pendingZ = false
-		if m.pendingY {
-			m.pendingY = false
-			return m, m.yankLineContent()
-		}
-		m.pendingY = true
-		return m, nil
-
+		return m.branchYank()
 	case keyMatch(key, m.keybinds["yank_all"]):
-		m.pendingG = false
-		m.pendingZ = false
-		m.pendingY = false
-		return m, m.yankAll()
-
+		return m.branchYankAll()
 	case keyMatch(key, m.keybinds["export"]):
-		m.pendingG = false
-		m.pendingZ = false
-		m.pendingY = false
-		m.count = 0
-		m.exportAsk = true
-		return m, nil
-
+		return m.branchExport()
 	case keyMatch(key, m.keybinds["help"]):
-		m.pendingG = false
-		m.pendingZ = false
-		m.pendingY = false
-		m.showHelp = !m.showHelp
-		m.count = 0
-		return m, nil
-
+		return m.branchToggleHelp()
 	case key == "o":
-		m.pendingG = false
-		m.pendingZ = false
-		m.pendingY = false
-		return m, m.openInEditor()
-
+		return m.branchOpenEditor()
 	case key == "CtrlU":
-		m.pendingG = false
-		m.pendingZ = false
-		m.vp.HalfViewUp()
-		return m, nil
-
+		return m.branchHalfUp()
 	case key == "CtrlD":
-		m.pendingG = false
-		m.pendingZ = false
-		m.vp.HalfViewDown()
-		return m, nil
+		return m.branchHalfDown()
 	}
 
 	if m.pendingY {
@@ -1384,6 +1191,290 @@ func (m *diffModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
 	return m, cmd
+}
+
+// branchCloseHelp closes the help overlay. Each branch method below runs one
+// branch of handleNormalKeyBranch so tests can call them directly.
+func (m *diffModel) branchCloseHelp() (tea.Model, tea.Cmd) {
+	m.showHelp = false
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchExportAsk(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "t", "j", "y", "T", "J", "Y":
+		switch key {
+		case "t", "T":
+			m.exportFormat = "toml"
+		case "j", "J":
+			m.exportFormat = "json"
+		case "y", "Y":
+			m.exportFormat = "yaml"
+		}
+		m.exportAsk = false
+		m.computeTLDR()
+		return m, tea.Quit
+	case keyEscape:
+		m.exportAsk = false
+		m.count = 0
+		return m, nil
+	case "q", keyCtrlC:
+		m.exportAsk = false
+		m.count = 0
+		return m, tea.Quit
+	}
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchQuit() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	return m, tea.Quit
+}
+
+func (m *diffModel) branchEscape() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	if m.searchMode {
+		m.searchMode = false
+		m.searchQ = ""
+		m.searchIn.Blur()
+		m.refreshViewport()
+	}
+	return m, nil
+}
+
+func (m *diffModel) branchPendingZ(key string) (tea.Model, tea.Cmd) {
+	m.pendingZ = false
+	m.pendingG = false
+	switch {
+	case keyMatch(key, m.keybinds["scroll_to_hunk"]):
+		if len(m.hunkIdx) > 0 {
+			idx := m.hunkIdx[m.currentHunk]
+			half := m.vp.Height / 2
+			if idx > half {
+				m.vp.YOffset = idx - half
+			} else {
+				m.vp.YOffset = 0
+			}
+		}
+		m.count = 0
+		return m, nil
+	case keyMatch(key, m.keybinds["scroll_to_top"]):
+		if len(m.hunkIdx) > 0 {
+			m.vp.YOffset = m.hunkIdx[m.currentHunk]
+		}
+		m.count = 0
+		return m, nil
+	case keyMatch(key, m.keybinds["scroll_to_bottom"]):
+		if len(m.hunkIdx) > 0 {
+			idx := m.hunkIdx[m.currentHunk]
+			h := m.vp.Height
+			if idx >= h-1 {
+				m.vp.YOffset = idx - h + 1
+			} else {
+				m.vp.YOffset = 0
+			}
+		}
+		m.count = 0
+		return m, nil
+	}
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchPrevHunk() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.count = 0
+	m.prevHunk()
+	return m, nil
+}
+
+func (m *diffModel) branchNextHunk() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.count = 0
+	m.nextHunk()
+	return m, nil
+}
+
+func (m *diffModel) branchNextSearch() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.pendingY = false
+	if m.searchQ != "" && len(m.searchMatchIdxs) > 0 {
+		m.searchMatchCurr = (m.searchMatchCurr + 1) % len(m.searchMatchIdxs)
+		m.render()
+		m.vp.SetContent(m.content)
+		m.scrollToMatch()
+		m.count = 0
+		return m, nil
+	}
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchPrevSearch() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.pendingY = false
+	if m.searchQ != "" && len(m.searchMatchIdxs) > 0 {
+		m.searchMatchCurr = (m.searchMatchCurr - 1 + len(m.searchMatchIdxs)) % len(m.searchMatchIdxs)
+		m.render()
+		m.vp.SetContent(m.content)
+		m.scrollToMatch()
+		m.count = 0
+		return m, nil
+	}
+	n := m.count
+	n = max(n, 1)
+	for i := 0; i < n; i++ {
+		m.prevHunk()
+	}
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchScrollDown() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	n := m.count
+	n = max(n, 1)
+	m.vp.LineDown(n)
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchScrollUp() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	n := m.count
+	n = max(n, 1)
+	m.vp.LineUp(n)
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchToggleSide() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.sideBySide = !m.sideBySide
+	yOff := m.vp.YOffset
+	m.render()
+	m.vp.SetContent(m.content)
+	if yOff > 0 && yOff < len(m.parsed) {
+		m.vp.YOffset = yOff
+	}
+	return m, nil
+}
+
+func (m *diffModel) branchPendingG() (tea.Model, tea.Cmd) {
+	m.pendingZ = false
+	if m.pendingG {
+		m.pendingG = false
+		m.vp.GotoTop()
+	} else {
+		m.pendingG = true
+	}
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchGotoBottom() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.vp.GotoBottom()
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchScrollToHunk() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	if m.pendingZ {
+		m.pendingZ = false
+		m.vp.GotoTop()
+		if len(m.hunkIdx) > 0 {
+			idx := m.hunkIdx[m.currentHunk]
+			m.vp.GotoTop()
+			for i := 0; i < idx; i++ {
+				m.vp.LineDown(1)
+			}
+			half := m.vp.Height / 2
+			if idx > half {
+				m.vp.YOffset = idx - half
+			}
+		}
+	} else {
+		m.pendingZ = true
+	}
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchEnterSearch() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.searchMode = true
+	m.searchIn.Focus()
+	m.searchIn.SetValue("")
+	m.searchQ = ""
+	m.refreshViewport()
+	return m, nil
+}
+
+func (m *diffModel) branchYank() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	if m.pendingY {
+		m.pendingY = false
+		return m, m.yankLineContent()
+	}
+	m.pendingY = true
+	return m, nil
+}
+
+func (m *diffModel) branchYankAll() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.pendingY = false
+	return m, m.yankAll()
+}
+
+func (m *diffModel) branchExport() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.pendingY = false
+	m.count = 0
+	m.exportAsk = true
+	return m, nil
+}
+
+func (m *diffModel) branchToggleHelp() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.pendingY = false
+	m.showHelp = !m.showHelp
+	m.count = 0
+	return m, nil
+}
+
+func (m *diffModel) branchOpenEditor() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.pendingY = false
+	return m, m.openInEditor()
+}
+
+func (m *diffModel) branchHalfUp() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.vp.HalfViewUp()
+	return m, nil
+}
+
+func (m *diffModel) branchHalfDown() (tea.Model, tea.Cmd) {
+	m.pendingG = false
+	m.pendingZ = false
+	m.vp.HalfViewDown()
+	return m, nil
 }
 
 func (m *diffModel) yankText(start, end int) string {
