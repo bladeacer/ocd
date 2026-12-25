@@ -646,10 +646,15 @@ func (r *TLDRResult) StatString() string {
 		right = append(right, "  "+specificityLine)
 	}
 
+	return statLayout(figlet, right, artWidth)
+}
+
+// statLayout merges the figure lines with the right column beside it. A
+// right column longer than the figure continues past it, padded to the art
+// width. The analysis output stays within the five figure lines, so the
+// overflow path is driven by the direct tests.
+func statLayout(figlet []string, right []string, artWidth int) string {
 	maxLines := len(figlet)
-	// The parts wrap into at most three lines and the specificity line adds
-	// one, so the right side never passes the five figure lines and the
-	// branch below never fires with the current content budget.
 	if len(right) > maxLines {
 		maxLines = len(right)
 	}

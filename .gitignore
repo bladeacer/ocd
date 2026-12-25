@@ -8,3 +8,4 @@ build-errors.log
 *yaml
 tmp
 ocd
+coverage.out

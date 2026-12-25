@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -566,6 +567,38 @@ func TestSpecificityStatsEmpty(t *testing.T) {
 	s := specificityStats(nil)
 	if s != "" {
 		t.Errorf("expected empty string for empty vals, got %q", s)
+	}
+}
+
+// A right column longer than the figure wraps into extra lines past the
+// art, padded to the art width. The analysis output never gets that wide,
+// so the layout helper is driven directly.
+func TestStatLayoutOverflow(t *testing.T) {
+	figlet := []string{"a", "bb", "ccc"}
+	right := make([]string, 0, 5)
+	for i := 0; i < 5; i++ {
+		right = append(right, fmt.Sprintf("line %d", i))
+	}
+
+	got := statLayout(figlet, right, 3)
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("got %d lines, want 5: %q", len(lines), got)
+	}
+	for i := range lines {
+		if i < len(figlet) {
+			if want := figlet[i] + "  " + right[i]; lines[i] != want {
+				t.Errorf("line %d = %q, want %q", i+1, lines[i], want)
+			}
+			continue
+		}
+		// Lines past the figure start with the art width in spaces.
+		if prefix := strings.Repeat(" ", 3+2); !strings.HasPrefix(lines[i], prefix) {
+			t.Errorf("line %d = %q, want the art width padding first", i+1, lines[i])
+		}
+		if !strings.HasSuffix(lines[i], right[i]) {
+			t.Errorf("line %d = %q, want %q at the end", i+1, lines[i], right[i])
+		}
 	}
 }
 
