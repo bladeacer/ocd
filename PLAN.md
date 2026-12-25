@@ -141,22 +141,30 @@ Files:
 
 Check: make test
 
-- [ ] Extract each `tea.KeyMsg` switch branch in `handleTableKey`,
+- [x] Extract each `tea.KeyMsg` switch branch in `handleTableKey`,
       `handleSearchKey`, and `handleConfirmKey` into a pure function that
       takes the model and a key string.
-- [ ] Extract each branch of `handleNormalKey` and the render functions in
+- [x] Extract each branch of `handleNormalKey` and the render functions in
       `diffmodel.go` the same way.
-- [ ] Cover every branch of the extracted functions with unit tests that pass
+- [x] Cover every branch of the extracted functions with unit tests that pass
       synthetic key strings. Cover help toggle, search backspace, enter, tab,
       char, confirm y, n, q, next hunk, prev hunk, scroll, yank line, yank
       hunk, yank all, open in editor, and each render branch.
-- [ ] Keep the `Update` methods as thin shells that call the extracted
+- [x] Keep the `Update` methods as thin shells that call the extracted
       functions.
-- [ ] Close the reported gaps from `go tool cover -func`: `openInEditor`
+- [x] Close the reported gaps from `go tool cover -func`: `openInEditor`
       (66.7 percent), `model.Update` (65.2 percent), `highlightOnCSS`
       (70 percent), `handleNormalKey` (82.2 percent), `yankHunk`
       (81.8 percent), `handleConfirmKey` (83.3 percent), `yankAll`
       (80 percent), and `runTLDR` (85.7 percent).
+
+Result: the handlers are pure `branch` functions in `model.go` and
+`diffmodel.go`, the `Update` methods call them, and `keys_test.go` drives
+each branch with synthetic key strings. The last uncovered blocks were the
+mid-advance break in `highlightOnCSS`, the unknown-kind return in
+`renderUnifiedLine`, and the write-failure, delta-lookup, and cleanup paths
+in `openInEditor`. A `writeTempDiff` seam and an `execEditorProcess` seam
+now drive the last three, and the package reads 100 percent per function.
 
 ### refactor(config): Make the global path testable
 
@@ -181,6 +189,7 @@ Files:
 - edit `internal/core/diff_test.go`
 - edit `internal/core/export_test.go`
 - edit `internal/core/tldr_test.go`
+- edit `internal/core/sweep.go`
 
 Check: make test
 
@@ -190,37 +199,58 @@ The original entries in this section are already covered by
 `ensureVersion`. Replace them with the branches still shown as uncovered in
 `go tool cover -func`:
 
-- [ ] Cover the branches of `simpleUnifiedDiff` (diff.go, 70.4 percent):
+- [x] Cover the branches of `simpleUnifiedDiff` (diff.go, 70.4 percent):
       a pair of stylesheets large enough to skip Myers, equal lines, a moved
       or inserted line, a deleted line, and lines that trail in `a` or `b`
       alone. Add a test that forces `simpleUnifiedDiff` through a large
       `app.css` pair.
-- [ ] Cover the error branches of `ExportFile` (83.3 percent): the empty
+- [x] Cover the error branches of `ExportFile` (83.3 percent): the empty
       directory with a failing `os.Getwd`, `os.MkdirAll` failure, a marshal
       function that returns an error, and an unwritable output path.
-- [ ] Cover the residual `extract.go` branches: the failed `io.Copy` write in
+- [x] Cover the residual `extract.go` branches: the failed `io.Copy` write in
       `extractCSS` (download write error), the `copyFileAtomic` close-error
       branch (72.2 percent), and the `tempPathIn` close-error branch
       (77.8 percent).
-- [ ] Cover the remaining branches of `TLDRResult.StatString` (75 percent) and
+- [x] Cover the remaining branches of `TLDRResult.StatString` (75 percent) and
       `TLDRResult.String` (90.6 percent).
+- [x] Remove the dead `marker.remove` branch in `probeReleases`: a version
+      recorded in the marker is always skipped in the same run, so the
+      branch could never fire. The marker method keeps its direct tests in
+      `probe_cache_test.go`, and the function doc now says the entry ages
+      out instead.
+
+Result: the listed branches were covered in earlier commits. `StatString`
+gave its layout loop to a `statLayout` helper, and a direct test drives the
+overflow path, because the analysis output can never wrap past the five
+figure lines. `probeReleases` lost a branch that no input could reach. The
+core package now reads 100 percent per function.
 
 ### test(cmd/origin): Cover the RunE error branches
 
 Files:
 - edit `cmd/origin_test.go`
+- edit `cmd/origin.go`
 
 Check: make test
 
 The profile shows `NewOriginCmd` at 88.7 percent. The uncovered lines are the
 error returns inside `RunE`:
 
-- [ ] Cover the cache-initialisation error by pointing the metadata cache at
+- [x] Cover the cache-initialisation error by pointing the metadata cache at
       an unwritable location so `cache.New` fails.
-- [ ] Cover the "no Obsidian versions found" error by serving an empty RSS
+- [x] Cover the "no Obsidian versions found" error by serving an empty RSS
       list with an empty cache of extracted CSS.
-- [ ] Cover the origin export error by forcing `ExportFile` to fail, for
+- [x] Cover the origin export error by forcing `ExportFile` to fail, for
       example with an unwritable output directory.
+- [x] Cover the working-directory fallback in the export block. `getwdFn`
+      is a seam in `cmd/origin.go` like the one in `core.ExportFile`, and
+      `TestOriginCmdExportDirFallback` injects a failure so the report
+      exports into the directory written as ".".
+
+Result: the three `RunE` error branches run under tests, and the last
+uncovered block was the "." fallback for a failed working-directory lookup,
+which surfaced after the incremental sweep landed. `NewOriginCmd` reads 100
+percent in `go tool cover -func`.
 
 ### perf(core): Cache selector signatures
 
