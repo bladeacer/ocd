@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"testing"
 
+	"github.com/bladeacer/ocd/internal/cache"
 	"github.com/bladeacer/ocd/internal/core"
 )
 
@@ -277,5 +278,161 @@ func TestInteractCmdHelpDoesNotRun(t *testing.T) {
 	}
 	if c.Flag("refresh") == nil {
 		t.Error("expected --refresh flag")
+	}
+}
+
+func TestCheckCmdEmptyFormatFallsBackToTOML(t *testing.T) {
+	dir := isolate(t)
+	seedCSS(t, "1.6.3", ":root{--a:1}")
+	theme := writeFile(t, dir, "theme.css", ":root{--a:1}")
+
+	if _, err := execute(t, NewCheckCmd, "1.6.3", theme, "--format", ""); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ocd-check-1.6.3.toml")); err != nil {
+		t.Errorf("expected the default toml export: %v", err)
+	}
+}
+
+func TestCheckCmdUnreadableTheme(t *testing.T) {
+	dir := isolate(t)
+	seedCSS(t, "1.6.3", ":root{--a:1}")
+	theme := writeFile(t, dir, "theme.css", ":root{--a:1}")
+	if err := os.Chmod(theme, 0000); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(theme, 0644) }()
+
+	if _, err := execute(t, NewCheckCmd, "1.6.3", theme); err == nil {
+		t.Error("expected an error for an unreadable theme")
+	}
+}
+
+func TestCheckCmdStrictModeFails(t *testing.T) {
+	dir := isolate(t)
+	seedCSS(t, "1.6.3", ":root{--a:1;--b:2}")
+	theme := writeFile(t, dir, "theme.css", ":root{--zz:9}")
+
+	_, err := execute(t, NewCheckCmd, "1.6.3", theme, "--compat-mode", "strict")
+	if err == nil {
+		t.Error("expected strict mode to fail when variables are missing")
+	}
+}
+
+func TestCheckCmdExportError(t *testing.T) {
+	dir := isolate(t)
+	seedCSS(t, "1.6.3", ":root{--a:1}")
+	theme := writeFile(t, dir, "theme.css", ":root{--a:1}")
+	// A file in the place of the output parent makes MkdirAll fail.
+	blocked := writeFile(t, dir, "blocker", "x")
+
+	_, err := execute(t, NewCheckCmd, "1.6.3", theme, "--output", filepath.Join(blocked, "sub"))
+	if err == nil {
+		t.Error("expected an export error for a blocked output directory")
+	}
+}
+
+func TestCheckCmdNoSelectorsFlag(t *testing.T) {
+	dir := isolate(t)
+	seedCSS(t, "1.6.3", ".x{color:red}")
+	theme := writeFile(t, dir, "theme.css", ":root{--a:1}")
+
+	if _, err := execute(t, NewCheckCmd, "1.6.3", theme, "--no-selectors"); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ocd-check-1.6.3-selectors.toml")); err == nil {
+		t.Error("--no-selectors must skip the selectors export")
+	}
+}
+
+func TestCleanCmdLabelRemoveError(t *testing.T) {
+	dir := isolate(t)
+	// A read-only parent makes RemoveAll of the label directory fail.
+	roParent := filepath.Join(dir, "ro")
+	if err := os.Mkdir(roParent, 0755); err != nil {
+		t.Fatal(err)
+	}
+	orig := core.CSSDir
+	core.CSSDir = filepath.Join(roParent, "css")
+	defer func() { core.CSSDir = orig }()
+	if err := os.Mkdir(core.CSSDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Mkdir(filepath.Join(core.CSSDir, "1.0.0"), 0755)
+	// Lock the css directory itself so removing the label directory from it
+	// fails, then restore the permissions for cleanup.
+	if err := os.Chmod(core.CSSDir, 0555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(core.CSSDir, 0755) }()
+
+	_, err := execute(t, NewCleanCmd, "1.0.0")
+	if err == nil {
+		t.Error("expected a remove error for a locked cache directory")
+	}
+}
+
+func TestCleanCmdCacheInitError(t *testing.T) {
+	isolate(t)
+	// A file in place of the metadata cache directory makes cache.New fail.
+	orig := cache.CacheDir
+	cache.CacheDir = filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(cache.CacheDir, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cache.CacheDir = orig }()
+
+	_, err := execute(t, NewCleanCmd)
+	if err == nil {
+		t.Error("expected a cache init error")
+	}
+}
+
+func TestCleanCmdClearError(t *testing.T) {
+	isolate(t)
+	// A cache directory that cannot be opened makes Clear fail.
+	orig := cache.CacheDir
+	cache.CacheDir = filepath.Join(t.TempDir(), "locked")
+	defer func() { cache.CacheDir = orig }()
+	if err := os.Mkdir(cache.CacheDir, 0000); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(cache.CacheDir, 0755) }()
+
+	_, err := execute(t, NewCleanCmd)
+	if err == nil {
+		t.Error("expected a clear error")
+	}
+}
+
+func TestCleanCmdRemoveCSSDirError(t *testing.T) {
+	dir := isolate(t)
+	// A read-only parent makes RemoveAll of the whole CSS directory fail.
+	roParent := filepath.Join(dir, "ro")
+	if err := os.Mkdir(roParent, 0755); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(roParent, 0755) }()
+	orig := core.CSSDir
+	core.CSSDir = filepath.Join(roParent, "css")
+	defer func() { core.CSSDir = orig }()
+	if err := os.Mkdir(core.CSSDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Keep a child inside so the removal must unlink through the parent.
+	if err := os.WriteFile(filepath.Join(core.CSSDir, "app.css"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// Lock the read-only parent after the child exists, so RemoveAll of
+	// the whole css directory fails, then restore the permissions for
+	// cleanup.
+	if err := os.Chmod(roParent, 0555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(roParent, 0755) }()
+
+	_, err := execute(t, NewCleanCmd)
+	if err == nil {
+		t.Error("expected a remove error for the css directory")
 	}
 }
