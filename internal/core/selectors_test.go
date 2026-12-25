@@ -219,3 +219,141 @@ func itoa(i int) string {
 	}
 	return string(b)
 }
+
+func TestSplitSelectorCombinatorAfterSpace(t *testing.T) {
+	// A combinator that follows whitespace emits its own token and no
+	// descendant token, which drives the continue branch.
+	got := splitSelector(".a > .b")
+	want := []string{".a", ">", ".b"}
+	if len(got) != len(want) {
+		t.Fatalf("splitSelector(.a > .b) = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("splitSelector(.a > .b) = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestCompoundCovers(t *testing.T) {
+	cases := []struct {
+		theme, target string
+		want          bool
+	}{
+		{".modal", ".modal", true},
+		{".modal", "*", false},
+		{"*", ".modal", false},
+		{".modal", ".modal.sm", true},
+		{".modal.sm", ".modal", false},
+		{"#id1", "#id1", true},
+		{"#id1", "#id2", false},
+		{"div", "div", true},
+		{".missing", ".modal", false},
+	}
+	for _, c := range cases {
+		if got := compoundCovers(c.theme, c.target); got != c.want {
+			t.Errorf("compoundCovers(%q, %q) = %v, want %v", c.theme, c.target, got, c.want)
+		}
+	}
+}
+
+func TestCombinatorsCompatibleCases(t *testing.T) {
+	// A target combinator must exist, a theme descendant combinator reaches
+	// any target combinator, and child stays child.
+	if combinatorsCompatible(" ", ">") != true {
+		t.Error("descendant theme combinator should reach a child target")
+	}
+	if combinatorsCompatible(">", " ") != false {
+		t.Error("child theme combinator should not reach a descendant target")
+	}
+	if combinatorsCompatible(">", "+") != false {
+		t.Error("child theme combinator should not reach a sibling target")
+	}
+	if combinatorsCompatible("+", "+") != true {
+		t.Error("equal combinators should be compatible")
+	}
+}
+
+func TestCompareSelectorsCoveredByTheme(t *testing.T) {
+	// The target selector is broader than the theme rule it belongs to, so
+	// the exact match misses and the covered loop decides.
+	target := ParseCSS(`.workspace-leaf.mod-active{color:red}`)
+	theme := ParseCSS(`.workspace-leaf{color:blue}`)
+
+	rep := CompareSelectors("1.6.3", "theme.css", target, theme)
+	if rep.Uncovered != 0 {
+		t.Errorf("Uncovered = %d, want 0 (theme should cover)", rep.Uncovered)
+	}
+	if rep.Covered != 1 {
+		t.Errorf("Covered = %d, want 1", rep.Covered)
+	}
+}
+
+func TestSplitSelectorTrailingSpace(t *testing.T) {
+	// A selector that ends in whitespace returns the flushed parts without
+	// emitting a trailing descendant token.
+	got := splitSelector(".a ")
+	if len(got) != 1 || got[0] != ".a" {
+		t.Errorf("splitSelector(.a ) = %v, want [.a]", got)
+	}
+}
+
+func TestThemeIndexCoversFailsOnMissingTokens(t *testing.T) {
+	// A theme class that the target lacks, an id mismatch, and a
+	// combinator mismatch each stop the match in covers.
+	ti := newThemeIndex(".modal")
+	if ti.covers("div") {
+		t.Error("an element-only target must not be covered")
+	}
+	if ti.covers("#modal") {
+		t.Error("a class must not cover an id")
+	}
+	tiChild := newThemeIndex(".a > .b")
+	if tiChild.covers(".a + .b") {
+		t.Error("a child theme combinator must not cover a sibling target")
+	}
+}
+
+func TestCompoundCoversElementOnly(t *testing.T) {
+	// An element-only theme compound has no classes or ids, so the match
+	// stops at the element-name guard.
+	if compoundCovers(".modal", "div") {
+		t.Error("a class compound must not cover a different element")
+	}
+	if compoundCovers("div", "span") {
+		t.Error("an element-only compound is not modelled as covering")
+	}
+}
+
+func TestCompoundSigCoversElementOnlyTheme(t *testing.T) {
+	// A theme signature with no classes or ids stops at the element-only
+	// guard in covers.
+	sig := compoundSig{text: "div"}
+	if !sig.covers("div") {
+		t.Error("exact text should match")
+	}
+	other := compoundSig{text: "span"}
+	if other.covers("div") {
+		t.Error("an element-only signature must not cover other targets")
+	}
+	if other.covers("*") {
+		t.Error("a universal target must not be covered")
+	}
+}
+
+func TestCombinatorsCompatibleRejectsNonCombinator(t *testing.T) {
+	// A target token that is not a combinator is never compatible.
+	if combinatorsCompatible(" ", ".b") {
+		t.Error("a plain token must not be treated as a combinator")
+	}
+}
+
+func TestThemeIndexCoversTargetLeadingCombinator(t *testing.T) {
+	// A target that begins with a combinator token aligns a compound theme
+	// part against a combinator target part, which stops the match at the
+	// target combinator guard.
+	ti := newThemeIndex(".b")
+	if ti.covers(">.a") {
+		t.Error("a target starting with a combinator must not be covered")
+	}
+}

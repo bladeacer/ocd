@@ -39,17 +39,9 @@ type VariableChange struct {
 	NewValue string `json:"new_value" yaml:"new_value" toml:"new_value"`
 }
 
-var (
-	cssVarRe      = regexp.MustCompile(`--[\w-]+`)
-	selectorRe    = regexp.MustCompile(`^\s*([.#][\w-]+(?:\s*[+>~\s][.#][\w-]+)*)\s*\{`)
-	importantRe   = regexp.MustCompile(`!important`)
-	hexRe         = regexp.MustCompile(`(?i)#[0-9a-f]{3,8}`)
-	rgbRe         = regexp.MustCompile(`(?i)rgba?\(`)
-	hslRe         = regexp.MustCompile(`(?i)hsla?\(`)
-	oklchRe       = regexp.MustCompile(`(?i)oklch\(`)
-	otherColorRe  = regexp.MustCompile(`(?i)(?:oklab\(|lab\(|lch\(|hwb\(|color\()`)
-	varSelectorRe = regexp.MustCompile(`^\s*(--[\w-]+)\s*:\s*(.+?);`)
-)
+var selectorRe = regexp.MustCompile(`^\s*([.#][\w-]+(?:\s*[+>~\s][.#][\w-]+)*)\s*\{`)
+
+var varSelectorRe = regexp.MustCompile(`^\s*(--[\w-]+)\s*:\s*(.+?);`)
 
 func SemverBump(a, b string) string {
 	va, aok := parseVersion(a)
@@ -85,36 +77,105 @@ func parseVersion(v string) ([]int, bool) {
 	return parts[:3], true
 }
 
+// countColors counts colour function and hex literal occurrences in a
+// line with a single byte scan. It replaces the former five regex
+// passes and reproduces their exact counting. The old patterns had no
+// word boundaries, so a name inside a longer token still counted, and
+// two overlaps arise: "oklch(" also matched the separate "lch("
+// pattern, while "oklab(" was consumed whole by its own pattern and so
+// never yielded a nested "lab(" match.
+//
+// Hex counting follows the old {3,8} pattern: at least three hex
+// digits after "#", capped at eight, case insensitive.
 func countColors(line string) map[string]int {
 	counts := make(map[string]int)
-	for _, m := range hexRe.FindAllString(line, -1) {
-		counts["hex"]++
-		_ = m
-	}
-	for range rgbRe.FindAllString(line, -1) {
-		counts["rgb"]++
-	}
-	for range hslRe.FindAllString(line, -1) {
-		counts["hsl"]++
-	}
-	for range oklchRe.FindAllString(line, -1) {
-		counts["oklch"]++
-	}
-	for _, m := range otherColorRe.FindAllString(line, -1) {
-		switch {
-		case strings.HasPrefix(m, "oklab"):
-			counts["oklab"]++
-		case strings.HasPrefix(m, "lab("):
-			counts["lab"]++
-		case strings.HasPrefix(m, "lch("):
-			counts["lch"]++
-		case strings.HasPrefix(m, "hwb("):
-			counts["hwb"]++
-		case strings.HasPrefix(m, "color("):
-			counts["color()"]++
+	for i := 0; i < len(line); i++ {
+		switch lower(line[i]) {
+		case '#':
+			// Count the hex digit run after the "#", capped at
+			// eight digits like the old {3,8} pattern.
+			j := i + 1
+			for j < len(line) && j-i <= 9 && isHexDigit(line[j]) {
+				j++
+			}
+			if j-i >= 4 { // "#" plus three or more digits
+				counts["hex"]++
+				i = j - 1 // resume after the consumed digits
+			}
+		case 'r':
+			if hasFunc(line, i, "rgb") {
+				counts["rgb"]++
+				i += 4 // "rgb(" consumed
+			} else if hasFunc(line, i, "rgba") {
+				counts["rgb"]++
+				i += 5 // "rgba(" consumed
+			}
+		case 'h':
+			if hasFunc(line, i, "hwb") {
+				counts["hwb"]++
+				i += 4
+			} else if hasFunc(line, i, "hsl") {
+				counts["hsl"]++
+				i += 4
+			} else if hasFunc(line, i, "hsla") {
+				counts["hsl"]++
+				i += 5
+			}
+		case 'o':
+			if hasFunc(line, i, "oklch") {
+				// The old separate "lch(" pattern matched
+				// inside "oklch(", so both keys counted.
+				counts["oklch"]++
+				counts["lch"]++
+				i += 6
+			} else if hasFunc(line, i, "oklab") {
+				// "oklab(" was consumed whole by its own
+				// pattern, so the nested "lab(" never
+				// counted.
+				counts["oklab"]++
+				i += 6
+			}
+		case 'l':
+			if hasFunc(line, i, "lab") {
+				counts["lab"]++
+				i += 4
+			} else if hasFunc(line, i, "lch") {
+				counts["lch"]++
+				i += 4
+			}
+		case 'c':
+			if hasFunc(line, i, "color") {
+				counts["color()"]++
+				i += 6
+			}
 		}
 	}
 	return counts
+}
+
+func lower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+func isHexDigit(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F'
+}
+
+// hasFunc reports whether the colour function name starts at
+// line[i] and is followed by an open bracket, case insensitively.
+func hasFunc(line string, i int, name string) bool {
+	if len(line)-i < len(name)+1 {
+		return false
+	}
+	for k := 0; k < len(name); k++ {
+		if lower(line[i+k]) != name[k] {
+			return false
+		}
+	}
+	return line[i+len(name)] == '('
 }
 
 func AnalyzeCSS(css string) *TLDRResult {
@@ -200,19 +261,17 @@ func (r *TLDRResult) analyzeLine(content, prefix string, currentSelector *string
 		}
 	}
 
-	if matches := cssVarRe.FindString(content); matches != "" {
-		if isVarDefinition(content) {
-			val := extractVarValue(content, varSelectorRe)
-			switch prefix {
-			case "+":
-				addedVars[matches] = val
-			case "-":
-				removedVars[matches] = val
-			}
+	if name, ok := firstCSSVarName(content); ok && isVarDefinition(content) {
+		val := extractVarValue(content, varSelectorRe)
+		switch prefix {
+		case "+":
+			addedVars[name] = val
+		case "-":
+			removedVars[name] = val
 		}
 	}
 
-	if importantRe.MatchString(content) {
+	if containsImportant(content) {
 		r.ImportantCount++
 	}
 
@@ -240,8 +299,46 @@ func isVarDefinition(line string) bool {
 	return strings.HasPrefix(trimmed, "--") && strings.Contains(trimmed, ":")
 }
 
+// firstCSSVarName returns the first --name token in the line, matching
+// the former cssVarRe pattern --[\w-]+. Word characters are ASCII
+// letters, digits and underscore, plus the hyphen. The scan honours
+// nothing else: it reproduces the regex exactly, quoted strings
+// included, because the old regex also matched inside strings.
+func firstCSSVarName(line string) (string, bool) {
+	for i := 0; i+1 < len(line); i++ {
+		if line[i] != '-' || line[i+1] != '-' {
+			continue
+		}
+		j := i + 2
+		for j < len(line) && isVarNameByte(line[j]) {
+			j++
+		}
+		if j > i+2 {
+			return line[i:j], true
+		}
+		// "--" with no name bytes: the regex would still need a
+		// match, so keep scanning after the second hyphen.
+		i++
+	}
+	return "", false
+}
+
+func isVarNameByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-'
+}
+
+// containsImportant reports whether the line contains the substring
+// "!important", replacing the former importantRe regex match.
+func containsImportant(line string) bool {
+	return strings.Contains(line, "!important")
+}
+
 func extractSelector(line string) string {
 	trimmed := strings.TrimSpace(line)
+	// Fast reject: the old regex needs a "." or "#" at the start.
+	if trimmed == "" || trimmed[0] != '.' && trimmed[0] != '#' {
+		return ""
+	}
 	matches := selectorRe.FindStringSubmatch(trimmed)
 	if len(matches) > 1 {
 		return matches[1]
@@ -341,6 +438,12 @@ func ExportTLDR(t *TLDRResult, path, format string) error {
 	return os.WriteFile(path, data, 0644)
 }
 
+// tomlEncode is a variable so tests can force the encode error, which the
+// BurntSushi encoder cannot produce with normal TLDR values.
+var tomlEncode = func(enc *toml.Encoder, v map[string]any) error {
+	return enc.Encode(v)
+}
+
 func (r *TLDRResult) MarshalTOML() ([]byte, error) {
 	var buf bytes.Buffer
 	encoder := toml.NewEncoder(&buf)
@@ -370,7 +473,7 @@ func (r *TLDRResult) MarshalTOML() ([]byte, error) {
 	if len(r.ColorCounts) > 0 {
 		v["color_counts"] = r.ColorCounts
 	}
-	if err := encoder.Encode(v); err != nil {
+	if err := tomlEncode(encoder, v); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -449,6 +552,8 @@ func (r *TLDRResult) String() string {
 	}
 
 	maxLines := len(figlet)
+	// The right side holds at most five lines, so the branch below never
+	// fires with the current content budget.
 	if len(right) > maxLines {
 		maxLines = len(right)
 	}
@@ -542,6 +647,9 @@ func (r *TLDRResult) StatString() string {
 	}
 
 	maxLines := len(figlet)
+	// The parts wrap into at most three lines and the specificity line adds
+	// one, so the right side never passes the five figure lines and the
+	// branch below never fires with the current content budget.
 	if len(right) > maxLines {
 		maxLines = len(right)
 	}

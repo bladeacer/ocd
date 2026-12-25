@@ -372,7 +372,7 @@ func TestProbeReleasesKeepsVersionsWhenProbeFails(t *testing.T) {
 	httpClient = ts.Client()
 	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
 
-	available, skipped := probeReleases([]string{"1.0.0"}, 1)
+	available, skipped := probeReleases([]string{"1.0.0"}, 1, 24*time.Hour)
 
 	if len(skipped) != 0 {
 		t.Errorf("a failing probe must not mark a version as unavailable, got %v", skipped)
@@ -490,5 +490,43 @@ func TestNoReleaseErrorIsMatchable(t *testing.T) {
 	_, err := ExtractCSS("9.9.9")
 	if !errors.Is(err, ErrNoRelease) {
 		t.Errorf("errors.Is(err, ErrNoRelease) = false for %v", err)
+	}
+}
+
+// headOKGet404Transport answers HEAD probes with 200 and GET downloads with
+// 404, so downloadVersions sees a version that the probe passed.
+type headOKGet404Transport struct{ rt http.RoundTripper }
+
+func (t headOKGet404Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.rt.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if req.Method == http.MethodGet {
+		resp.StatusCode = http.StatusNotFound
+	}
+	return resp, nil
+}
+
+func TestDownloadVersionsUnavailableAfterProbe(t *testing.T) {
+	useTempCSSDir(t)
+	ts, cleanup := asarServer(t, map[string]bool{"1.0.0": true}, nil)
+	defer cleanup()
+	defer ts.Close()
+
+	origURL := asarReleaseURL
+	origClient := httpClient
+	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	httpClient = &http.Client{Transport: headOKGet404Transport{rt: ts.Client().Transport}}
+
+	downloaded, failed := downloadVersions([]string{"1.0.0"}, 1, SweepOptions{})
+	if len(downloaded) != 0 {
+		t.Errorf("downloaded = %v, want none", downloaded)
+	}
+	// A 404 during download is SweepUnavailable, which downloadVersions
+	// records as neither downloaded nor failed.
+	if len(failed) != 0 {
+		t.Errorf("failed = %v, want none (unavailable is not a failure)", failed)
 	}
 }

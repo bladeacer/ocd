@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -381,6 +382,166 @@ func TestDedupStrings(t *testing.T) {
 	if result[0] != "a" || result[1] != "b" || result[2] != "c" {
 		t.Errorf("unexpected deduped result: %v", result)
 	}
+}
+
+// TestAnalyzeTrickyInputs pins TLDR behaviour on inputs with quoted
+// strings containing "--var:" style text, comments, and multi-line
+// declarations. These cases must keep the pre-optimisation results.
+func TestAnalyzeTrickyInputs(t *testing.T) {
+	tests := []struct {
+		name string
+		css  string
+		want TLDRResult
+	}{
+		{
+			name: "quoted string with var-looking content",
+			css:  "a.cls {\n\tcontent: \"--x: 1\";\n\t--a: \"b --c: d\";\n\tcolor: red;\n}",
+			want: TLDRResult{
+				AdditionsLOC:      5,
+				CSSVariablesAdded: []string{"--a"},
+			},
+		},
+		{
+			name: "comment line with var-looking content",
+			css:  "/* --comment-var: red; */\n--real: blue;",
+			want: TLDRResult{
+				AdditionsLOC:      2,
+				CSSVariablesAdded: []string{"--real"},
+			},
+		},
+		{
+			name: "multi-line declaration",
+			css:  "--x: value\n  more;\n--y: ;",
+			want: TLDRResult{
+				AdditionsLOC:      3,
+				CSSVariablesAdded: []string{"--x", "--y"},
+			},
+		},
+		{
+			name: "quoted string does not hide selector",
+			css:  ".a { content: \"} .b { color: red\"; }\n.c { color: green; }",
+			want: TLDRResult{
+				AdditionsLOC:           2,
+				SelectorsAdded:         []string{".a", ".c"},
+				TotalSelectorsAnalyzed: 2,
+				AverageSpecificity:     10,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := AnalyzeCSS(tt.css)
+			got.SelectorsAdded = dedupStrings(got.SelectorsAdded)
+			if got.AdditionsLOC != tt.want.AdditionsLOC {
+				t.Errorf("AdditionsLOC = %d, want %d", got.AdditionsLOC, tt.want.AdditionsLOC)
+			}
+			if !equalStrings(got.CSSVariablesAdded, tt.want.CSSVariablesAdded) {
+				t.Errorf("CSSVariablesAdded = %v, want %v", got.CSSVariablesAdded, tt.want.CSSVariablesAdded)
+			}
+			if !equalStrings(got.SelectorsAdded, tt.want.SelectorsAdded) {
+				t.Errorf("SelectorsAdded = %v, want %v", got.SelectorsAdded, tt.want.SelectorsAdded)
+			}
+			if got.TotalSelectorsAnalyzed != tt.want.TotalSelectorsAnalyzed {
+				t.Errorf("TotalSelectorsAnalyzed = %d, want %d", got.TotalSelectorsAnalyzed, tt.want.TotalSelectorsAnalyzed)
+			}
+			if got.AverageSpecificity != tt.want.AverageSpecificity {
+				t.Errorf("AverageSpecificity = %f, want %f", got.AverageSpecificity, tt.want.AverageSpecificity)
+			}
+		})
+	}
+}
+
+// TestCountColorsTable pins colour counting on tricky lines.
+func TestCountColorsTable(t *testing.T) {
+	tests := []struct {
+		line string
+		want map[string]int
+	}{
+		{"color: #fff;", map[string]int{"hex": 1}},
+		{"color: #abcd;", map[string]int{"hex": 1}},
+		{"color: #abcdefghij;", map[string]int{"hex": 1}},
+		{"color: #ab;", map[string]int{}},
+		{"url(#not-hex); color: #f00;", map[string]int{"hex": 1}},
+		{"##fff;", map[string]int{"hex": 1}},
+		{"color: #12345678;", map[string]int{"hex": 1}},
+		{"a: #fff #abc #12345;", map[string]int{"hex": 3}},
+		{"color: rgb(0,0,0);", map[string]int{"rgb": 1}},
+		{"color: rgba(0,0,0,0.5);", map[string]int{"rgb": 1}},
+		{"color: RGB(1,2,3);", map[string]int{"rgb": 1}},
+		{"color: hsl(0,0%,0%);", map[string]int{"hsl": 1}},
+		{"color: hsla(0,0%,0%,0.4);", map[string]int{"hsl": 1}},
+		{"color: OKLCH(0.5 0.2 180);", map[string]int{"oklch": 1, "lch": 1}},
+		{"color: oklab(0.1 0.2 0.3);", map[string]int{"oklab": 1}},
+		{"color: lab(50% 20 30);", map[string]int{"lab": 1}},
+		{"color: lch(50% 20 30);", map[string]int{"lch": 1}},
+		{"color: hwb(30 10% 20%);", map[string]int{"hwb": 1}},
+		{"color: color(display-p3 1 0 0);", map[string]int{"color()": 1}},
+		{"color: darkblue;", map[string]int{}},
+		{"color: colorish(1);", map[string]int{}},
+		{"var(--rgb(0,0,0));", map[string]int{"rgb": 1}},
+	}
+	for _, tt := range tests {
+		got := countColors(tt.line)
+		if len(got) != len(tt.want) {
+			t.Errorf("countColors(%q) = %v, want %v", tt.line, got, tt.want)
+			continue
+		}
+		for k, v := range tt.want {
+			if got[k] != v {
+				t.Errorf("countColors(%q)[%s] = %d, want %d", tt.line, k, got[k], v)
+			}
+		}
+	}
+}
+
+// TestAnalyzeMatchesBaseline pins the full result against the output
+// the regex implementation produced before the byte scan rewrite.
+func TestAnalyzeMatchesBaseline(t *testing.T) {
+	css := "/* --comment-var: red; */\n" +
+		"a.cls {\n" +
+		"\tcontent: \"--x: 1\";\n" +
+		"\t--a: \"b --c: d\";\n" +
+		"\tbackground: url(--img-x.png) #abc;\n" +
+		"\tcolor: #ffffffff !important;\n" +
+		"}\n" +
+		"--x: value\n" +
+		"  more;\n" +
+		"--y: ;\n" +
+		"--z:\"spaced\"  ;\n" +
+		".sel + .other { color: oklab(0.1 0.2 0.3); }\n" +
+		"#id > .child ~ .sib { border: 1px solid hwb(30 10% 20%); }"
+	got := AnalyzeCSS(css)
+	sort.Strings(got.CSSVariablesAdded)
+	if got.AdditionsLOC != 13 {
+		t.Errorf("AdditionsLOC = %d, want 13", got.AdditionsLOC)
+	}
+	if !equalStrings(got.CSSVariablesAdded, []string{"--a", "--x", "--y", "--z"}) {
+		t.Errorf("CSSVariablesAdded = %v", got.CSSVariablesAdded)
+	}
+	if len(got.SelectorsAdded) != 0 {
+		t.Errorf("SelectorsAdded = %v, want empty", got.SelectorsAdded)
+	}
+	if got.ImportantCount != 1 {
+		t.Errorf("ImportantCount = %d, want 1", got.ImportantCount)
+	}
+	if got.ColorCounts["hex"] != 2 || got.ColorCounts["oklab"] != 1 || got.ColorCounts["hwb"] != 1 {
+		t.Errorf("ColorCounts = %v", got.ColorCounts)
+	}
+	if got.TotalSelectorsAnalyzed != 0 {
+		t.Errorf("TotalSelectorsAnalyzed = %d, want 0", got.TotalSelectorsAnalyzed)
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func TestDedupStringsEmpty(t *testing.T) {

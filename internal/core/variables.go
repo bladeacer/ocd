@@ -110,6 +110,12 @@ func (r *VariableReport) String() string {
 }
 
 // MarshalTOML renders the report as TOML.
+// variableTOML is a variable so tests can force the encode error, which the
+// BurntSushi encoder cannot produce with normal variable report values.
+var variableTOML = func(enc *toml.Encoder, v map[string]any) error {
+	return enc.Encode(v)
+}
+
 func (r *VariableReport) MarshalTOML() ([]byte, error) {
 	var buf strings.Builder
 	encoder := toml.NewEncoder(&buf)
@@ -143,7 +149,7 @@ func (r *VariableReport) MarshalTOML() ([]byte, error) {
 	if len(r.Extra) > 0 {
 		v["extra"] = r.Extra
 	}
-	if err := encoder.Encode(v); err != nil {
+	if err := variableTOML(encoder, v); err != nil {
 		return nil, err
 	}
 	return []byte(buf.String()), nil

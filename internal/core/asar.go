@@ -28,6 +28,12 @@ type asarEntry struct {
 const asarJSONOffset = 16
 const asarMaxHeaderSize = 10 * 1024 * 1024
 
+// copyASARSection is a variable so tests can force the section copy error,
+// which a well-formed archive never produces.
+var copyASARSection = func(out io.Writer, section io.Reader) (int64, error) {
+	return io.Copy(out, section)
+}
+
 func extractAppCSSFromASAR(asarPath, destPath string) error {
 	f, err := os.Open(asarPath)
 	if err != nil {
@@ -77,7 +83,7 @@ func extractAppCSSFromASAR(asarPath, destPath string) error {
 	defer func() { _ = out.Close() }()
 
 	section := io.NewSectionReader(f, dataOffset+offset, int64(entry.Size))
-	if _, err := io.Copy(out, section); err != nil {
+	if _, err := copyASARSection(out, section); err != nil {
 		return fmt.Errorf("extract app.css: %w", err)
 	}
 

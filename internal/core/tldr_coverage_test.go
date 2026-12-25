@@ -1,9 +1,13 @@
 package core
 
 import (
+	"errors"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 )
 
 func TestCountColorsRecognisesEveryFormat(t *testing.T) {
@@ -91,5 +95,34 @@ func TestAnalyzeDiffWithNoHunks(t *testing.T) {
 func TestReadCSSVariablesMissingFile(t *testing.T) {
 	if _, err := ReadCSSVariables(t.TempDir() + "/nope.css"); err == nil {
 		t.Error("expected an error for a missing file")
+	}
+}
+
+func TestMarshalTOMLAndExportTLDRErrorPaths(t *testing.T) {
+	// The injectable encode seam forces the MarshalTOML error, which in
+	// turn drives the marshal error branch of ExportTLDR.
+	orig := tomlEncode
+	tomlEncode = func(*toml.Encoder, map[string]any) error {
+		return errors.New("boom")
+	}
+	defer func() { tomlEncode = orig }()
+
+	r := &TLDRResult{VersionA: "1.0.0", VersionB: "1.1.0"}
+	if _, err := r.MarshalTOML(); err == nil {
+		t.Fatal("expected a marshal error from the seam")
+	}
+	if err := ExportTLDR(r, filepath.Join(t.TempDir(), "out.toml"), "toml"); err == nil {
+		t.Error("expected ExportTLDR to surface the marshal error")
+	}
+}
+
+func TestFirstCSSVarNameSkipsBareHyphens(t *testing.T) {
+	// A bare "--" without name bytes keeps scanning after the second
+	// hyphen, which drives the continue branch.
+	if name, ok := firstCSSVarName("a -- --real: 1"); !ok || name != "--real" {
+		t.Errorf("firstCSSVarName = %q, %v, want --real, true", name, ok)
+	}
+	if _, ok := firstCSSVarName("-- : 1"); ok {
+		t.Error("a bare hyphen pair with no name must not match")
 	}
 }

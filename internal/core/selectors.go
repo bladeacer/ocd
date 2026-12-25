@@ -6,6 +6,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
 	"gopkg.in/yaml.v3"
@@ -117,6 +118,75 @@ func compoundBase(comp string) string {
 	return comp
 }
 
+// compoundSig is the precomputed form of one compound. splitSelector and
+// compoundTokens scan the same bytes, so the pair loop would otherwise re-read
+// every compound on every target selector. The signature is built once and
+// reused for the whole comparison.
+type compoundSig struct {
+	text    string
+	classes map[string]bool
+	ids     map[string]bool
+}
+
+// newCompoundSig tokenises a compound once.
+func newCompoundSig(comp string) compoundSig {
+	classes, ids := compoundTokens(comp)
+	return compoundSig{text: comp, classes: classes, ids: ids}
+}
+
+// covers reports whether this theme compound reaches a target compound. The
+// target compound is passed raw because target selectors are usually seen
+// once, so tokenising it here costs less than caching it.
+func (s compoundSig) covers(target string) bool {
+	if s.text == target {
+		return true
+	}
+	if s.text == "*" || target == "*" {
+		return false
+	}
+	if len(s.classes)+len(s.ids) == 0 {
+		// An element-only selector matches on the element name, which
+		// this comparison does not model.
+		return false
+	}
+	tc, ti := compoundTokens(target)
+	for name := range s.classes {
+		if !tc[name] {
+			return false
+		}
+	}
+	for name := range s.ids {
+		if !ti[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// splitCache caches splitSelector results per selector string. The pair loop
+// asks for the same theme selector thousands of times, and this map turns
+// those repeats into lookups.
+var (
+	splitCacheMu sync.RWMutex
+	splitCache   = map[string][]string{}
+)
+
+// cachedSplitSelector returns the split parts of a selector, reading them
+// from the cache when they were computed before.
+func cachedSplitSelector(sel string) []string {
+	splitCacheMu.RLock()
+	parts, ok := splitCache[sel]
+	splitCacheMu.RUnlock()
+	if ok {
+		return parts
+	}
+	parts = splitSelector(sel)
+	splitCacheMu.Lock()
+	splitCache[sel] = parts
+	splitCacheMu.Unlock()
+	return parts
+}
+
 // compoundTokens collects the class and id names in a compound, ignoring
 // anything from the first pseudo-class or attribute selector onwards.
 func compoundTokens(comp string) (classes, ids map[string]bool) {
@@ -187,6 +257,67 @@ func compoundCovers(theme, target string) bool {
 	return true
 }
 
+// themeIndex holds the precomputed form of one theme selector: its split
+// parts and one signature per compound. CompareSelectors builds one index
+// entry per theme selector and reuses it for every target selector, so the
+// pair loop stops re-splitting and re-tokenising the theme side.
+type themeIndex struct {
+	parts []string
+	sigs  []compoundSig
+}
+
+// newThemeIndex splits a theme selector once and takes one signature per
+// compound.
+func newThemeIndex(sel string) *themeIndex {
+	parts := cachedSplitSelector(sel)
+	sigs := make([]compoundSig, 0, len(parts))
+	for _, p := range parts {
+		if isCombinatorToken(p) {
+			sigs = append(sigs, compoundSig{})
+			continue
+		}
+		sigs = append(sigs, newCompoundSig(p))
+	}
+	return &themeIndex{parts: parts, sigs: sigs}
+}
+
+// covers reports whether the theme selector reaches a target selector. It
+// mirrors SelectorCovers but reads from the precomputed signatures.
+func (t *themeIndex) covers(targetSel string) bool {
+	targetParts := cachedSplitSelector(targetSel)
+	if len(t.parts) > len(targetParts) {
+		return false
+	}
+
+	ci, ti := 0, 0
+	for ci < len(t.parts) && ti < len(targetParts) {
+		tp := t.parts[ci]
+
+		if isCombinatorToken(tp) {
+			if !combinatorsCompatible(tp, targetParts[ti]) {
+				return false
+			}
+			ci++
+			ti++
+			continue
+		}
+
+		if isCombinatorToken(targetParts[ti]) {
+			return false
+		}
+		if !t.sigs[ci].covers(targetParts[ti]) {
+			return false
+		}
+		ci++
+		ti++
+	}
+
+	// The theme ran out first, which is the case we accept: a rule for the
+	// leftmost compound still applies to a target that continues deeper or
+	// adds pseudo-classes.
+	return ci >= len(t.parts)
+}
+
 // SelectorCovers reports whether a theme selector reaches a target selector.
 //
 // It is true when the theme selector is the target selector, or when the
@@ -204,39 +335,7 @@ func SelectorCovers(themeSel, targetSel string) bool {
 	if themeSel == targetSel {
 		return true
 	}
-	themeParts := splitSelector(themeSel)
-	targetParts := splitSelector(targetSel)
-	if len(themeParts) > len(targetParts) {
-		return false
-	}
-
-	ci, ti := 0, 0
-	for ci < len(themeParts) && ti < len(targetParts) {
-		tp := themeParts[ci]
-
-		if isCombinatorToken(tp) {
-			if !combinatorsCompatible(tp, targetParts[ti]) {
-				return false
-			}
-			ci++
-			ti++
-			continue
-		}
-
-		if isCombinatorToken(targetParts[ti]) {
-			return false
-		}
-		if !compoundCovers(tp, targetParts[ti]) {
-			return false
-		}
-		ci++
-		ti++
-	}
-
-	// The theme ran out first, which is the case we accept: a rule for the
-	// leftmost compound still applies to a target that continues deeper or
-	// adds pseudo-classes.
-	return ci >= len(themeParts)
+	return newThemeIndex(themeSel).covers(targetSel)
 }
 
 // combinatorsCompatible reports whether a theme combinator reaches a target
@@ -278,6 +377,13 @@ func CompareSelectors(targetVersion, themePath string, targetIdx, themeIdx *CSSI
 	sort.Strings(themeSels)
 
 	var uncovered []string
+	// Precompute one index entry per theme selector before the target loop,
+	// so the pair loop reads cached signatures instead of re-splitting and
+	// re-tokenising the theme side for every target selector.
+	themeCover := make([]*themeIndex, len(themeSels))
+	for k, ts := range themeSels {
+		themeCover[k] = newThemeIndex(ts)
+	}
 	for sel := range targetIdx.Selectors {
 		if themeIdx.Selectors[sel] {
 			rep.Styled++
@@ -285,8 +391,8 @@ func CompareSelectors(targetVersion, themePath string, targetIdx, themeIdx *CSSI
 			continue
 		}
 		covered := false
-		for _, ts := range themeSels {
-			if SelectorCovers(ts, sel) {
+		for _, t := range themeCover {
+			if t.covers(sel) {
 				covered = true
 				break
 			}

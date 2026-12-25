@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,5 +164,122 @@ func TestExtractAppCSSFromASARTruncated(t *testing.T) {
 	err = extractAppCSSFromASAR(asarPath, destPath)
 	if err == nil {
 		t.Fatal("expected error for truncated asar")
+	}
+}
+
+func TestExtractAppCSSFromASARHeaderTooLarge(t *testing.T) {
+	// A header size beyond the cap must be rejected before any read.
+	dir := t.TempDir()
+	asarPath := filepath.Join(dir, "bad.asar")
+	f, err := os.Create(asarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.Write(make([]byte, 12)); err != nil {
+		t.Fatal(err)
+	}
+	if err := binary.Write(f, binary.LittleEndian, uint32(asarMaxHeaderSize+1)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := extractAppCSSFromASAR(asarPath, filepath.Join(dir, "out.css")); err == nil {
+		t.Error("expected an invalid header size error")
+	}
+}
+
+func TestExtractAppCSSFromASARTruncatedJSON(t *testing.T) {
+	// The declared header size exceeds the bytes actually present, so the
+	// JSON header read fails.
+	dir := t.TempDir()
+	asarPath := filepath.Join(dir, "short.asar")
+	f, err := os.Create(asarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.Write(make([]byte, 12)); err != nil {
+		t.Fatal(err)
+	}
+	if err := binary.Write(f, binary.LittleEndian, uint32(512)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"files":{}}`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := extractAppCSSFromASAR(asarPath, filepath.Join(dir, "out.css")); err == nil {
+		t.Error("expected a truncated header read error")
+	}
+}
+
+func TestExtractAppCSSFromASARBadJSON(t *testing.T) {
+	// The declared header bytes are not valid JSON.
+	dir := t.TempDir()
+	asarPath := filepath.Join(dir, "junk.asar")
+	f, err := os.Create(asarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.Write(make([]byte, 12)); err != nil {
+		t.Fatal(err)
+	}
+	if err := binary.Write(f, binary.LittleEndian, uint32(8)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`not json`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := extractAppCSSFromASAR(asarPath, filepath.Join(dir, "out.css")); err == nil {
+		t.Error("expected a header parse error")
+	}
+}
+
+func TestExtractAppCSSFromASARBaldOffset(t *testing.T) {
+	// app.css is present but its offset string is not a number, so the
+	// offset parse fails.
+	asarPath := writeASAR(t, []asarFile{{name: "app.css", data: "body{}"}})
+	data, err := os.ReadFile(asarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Patch the offset field inside the JSON header. The replacement keeps
+	// the byte length, so the declared header size stays correct.
+	patched := strings.Replace(string(data), `"offset":"0"`, `"offset":"x"`, 1)
+	if patched == string(data) {
+		t.Fatal("expected to patch the offset field")
+	}
+	badPath := filepath.Join(t.TempDir(), "bad.asar")
+	if err := os.WriteFile(badPath, []byte(patched), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := extractAppCSSFromASAR(badPath, filepath.Join(t.TempDir(), "out.css")); err == nil {
+		t.Error("expected an offset parse error")
+	}
+}
+
+func TestExtractAppCSSFromASARCreateOutputError(t *testing.T) {
+	// The destination path sits inside a missing directory, so the output
+	// create step fails.
+	asarPath := writeASAR(t, []asarFile{{name: "app.css", data: "body{}"}})
+	dest := filepath.Join(t.TempDir(), "missing-dir", "out.css")
+
+	if err := extractAppCSSFromASAR(asarPath, dest); err == nil {
+		t.Error("expected an output create error")
+	}
+}
+
+func TestExtractAppCSSFromASARCopyError(t *testing.T) {
+	// The injectable copy seam forces the section copy error branch.
+	orig := copyASARSection
+	copyASARSection = func(io.Writer, io.Reader) (int64, error) { return 0, os.ErrClosed }
+	defer func() { copyASARSection = orig }()
+
+	asarPath := writeASAR(t, []asarFile{{name: "app.css", data: "body{}"}})
+	if err := extractAppCSSFromASAR(asarPath, filepath.Join(t.TempDir(), "out.css")); err == nil {
+		t.Error("expected a section copy error")
 	}
 }

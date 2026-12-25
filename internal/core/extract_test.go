@@ -316,3 +316,72 @@ func TestExtractCSSLeavesNoPartialFileOnFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestImportFileMkdirError(t *testing.T) {
+	// A file in the way of the cache directory makes MkdirAll fail, which
+	// drives the create-cache-dir branch of ImportFile.
+	orig := CSSDir
+	CSSDir = filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(CSSDir, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { CSSDir = orig }()
+
+	if _, err := ImportFile("any.css", "1.0.0"); err == nil {
+		t.Error("expected a cache dir error")
+	}
+}
+
+func TestReleaseExistsBadURL(t *testing.T) {
+	// A URL template with a verbs marker makes NewRequest fail, which drives
+	// the request build error branch.
+	origURL := asarReleaseURL
+	asarReleaseURL = "http://v%s/%s\x7f" // a control byte fails URL parsing
+	defer func() { asarReleaseURL = origURL }()
+
+	if _, err := ReleaseExists("1.0.0"); err == nil {
+		t.Error("expected a request build error")
+	}
+}
+
+func TestCopyFileAtomicCreateError(t *testing.T) {
+	// A destination directory that disappears between the temp file and the
+	// copy forces os.Create to fail inside copyFileAtomic.
+	dir := t.TempDir()
+	src := filepath.Join(dir, "in.css")
+	if err := os.WriteFile(src, []byte("body{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// tempPathIn succeeds because its directory exists, then we remove the
+	// directory. Simulate the race by making the destination parent a file.
+	blockedDir := filepath.Join(dir, "d")
+	if err := os.Mkdir(blockedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Lock the directory after tempPathIn would have run: instead use a
+	// read-only parent, which lets CreateTemp fail inside copyFileAtomic.
+	roParent := filepath.Join(dir, "ro")
+	if err := os.Mkdir(roParent, 0555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(roParent, 0755) }()
+	if err := copyFileAtomic(src, filepath.Join(roParent, "out.css")); err == nil {
+		t.Error("expected a create error in a read-only parent")
+	}
+}
+
+func TestCopyFileAtomicCreateTempDestError(t *testing.T) {
+	// The injectable create seam forces the destination create failure.
+	orig := createTempDest
+	createTempDest = func(string) (*os.File, error) { return nil, os.ErrClosed }
+	defer func() { createTempDest = orig }()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "in.css")
+	if err := os.WriteFile(src, []byte("body{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFileAtomic(src, filepath.Join(dir, "out.css")); err == nil {
+		t.Error("expected a destination create error")
+	}
+}

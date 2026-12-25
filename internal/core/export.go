@@ -17,12 +17,16 @@ import (
 //
 // It returns the full path of the written file.
 //
+// getwdFn is a variable so tests can inject a working-directory failure
+// into ExportFile, which otherwise always succeeds on empty dirs.
+var getwdFn = os.Getwd
+
 // This is a generalised helper shared by the stat, tldr, and check commands
 // so that every command exports through one code path.
 func ExportFile(marshal func() ([]byte, error), dir, filename, format string) (string, error) {
 	dir = expandDir(dir)
 	if dir == "" {
-		wd, err := os.Getwd()
+		wd, err := getwdFn()
 		if err != nil {
 			return "", fmt.Errorf("working directory: %w", err)
 		}

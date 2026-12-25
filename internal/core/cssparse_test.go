@@ -380,3 +380,51 @@ func TestParseCSSAtRuleNotASelector(t *testing.T) {
 		t.Errorf("rules inside at-rules must be found: %v", idx.Selectors)
 	}
 }
+
+func TestParseCSSUnterminatedDeclaration(t *testing.T) {
+	// A declaration that runs to the end of the input without a closing
+	// semicolon or brace still yields its value.
+	idx := ParseCSS(`body{--last: 42`)
+	v := idx.Variables["--last"]
+	if v == "" {
+		t.Fatalf("expected --last to be parsed, got %+v", idx.Variables)
+	}
+}
+
+func TestReadThemeUnreadableFile(t *testing.T) {
+	// A theme file that cannot be read drives the readThemeFile error
+	// branch in ReadTheme for both the file and folder paths.
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "blocked.css")
+	if err := os.WriteFile(blocked, []byte("--a: 1"), 0000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadTheme(blocked); err == nil {
+		t.Error("expected an error for an unreadable theme file")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "readable.css"), []byte("--b: 2"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadTheme(dir); err == nil {
+		t.Error("expected an error when a folder member cannot be read")
+	}
+}
+
+func TestCollectCSSFilesWalkError(t *testing.T) {
+	// An unreadable subdirectory makes the walk callback report an error,
+	// which drives both error returns in collectCSSFiles.
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0000); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(sub, 0755) }()
+
+	if _, err := collectCSSFiles(root); err == nil {
+		t.Error("expected a walk error for an unreadable subdirectory")
+	}
+	if _, err := ReadTheme(root); err == nil {
+		t.Error("expected ReadTheme to surface the walk error")
+	}
+}

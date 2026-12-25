@@ -83,6 +83,10 @@ func extractCSS(version string, force bool) (string, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
+		// Record the miss so later sweeps can skip the probe. This covers
+		// every caller of extractCSS, including the incremental origin
+		// search, because they all download through this seam.
+		recordUnavailable(version)
 		return "", fmt.Errorf("no asar release for v%s (not found on GitHub): %w", version, ErrNoRelease)
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -196,6 +200,11 @@ func extractCSSAtomic(asarPath, destPath string) error {
 
 // copyFileAtomic copies src to dst through a temporary file in the
 // destination directory, then renames it into place.
+// createTempDest is a variable so tests can force the create failure of the
+// destination temp file, which the real filesystem cannot produce after
+// tempPathIn has created the file.
+var createTempDest = os.Create
+
 func copyFileAtomic(src, dst string) error {
 	tmpPath, cleanup, err := tempPathIn(dst)
 	if err != nil {
@@ -209,7 +218,7 @@ func copyFileAtomic(src, dst string) error {
 	}
 	defer func() { _ = s.Close() }()
 
-	d, err := os.Create(tmpPath)
+	d, err := createTempDest(tmpPath)
 	if err != nil {
 		return err
 	}
@@ -217,11 +226,15 @@ func copyFileAtomic(src, dst string) error {
 		_ = d.Close()
 		return err
 	}
-	if err := d.Close(); err != nil {
+	if err := closeFile(d); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, dst)
 }
+
+// closeFile closes a file. It is a variable so tests can inject a close
+// failure without touching production behaviour.
+var closeFile = func(f *os.File) error { return f.Close() }
 
 // tempPathIn creates a temporary file next to dest and returns its path with
 // a cleanup function that removes it.
@@ -231,7 +244,7 @@ func tempPathIn(dest string) (string, func(), error) {
 		return "", func() {}, fmt.Errorf("create temp file: %w", err)
 	}
 	path := f.Name()
-	if err := f.Close(); err != nil {
+	if err := closeFile(f); err != nil {
 		return "", func() { _ = os.Remove(path) }, fmt.Errorf("close temp file: %w", err)
 	}
 	return path, func() { _ = os.Remove(path) }, nil

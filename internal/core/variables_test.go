@@ -1,10 +1,13 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 )
 
 func TestExtractCSSVariables(t *testing.T) {
@@ -189,5 +192,18 @@ func TestMarshalYAML(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "missing") {
 		t.Errorf("YAML output should contain missing, got %s", string(data))
+	}
+}
+
+func TestVariableReportMarshalTOMLErrorSeam(t *testing.T) {
+	// The injectable encode seam forces the error branch that the real
+	// encoder cannot reach with normal report values.
+	orig := variableTOML
+	variableTOML = func(*toml.Encoder, map[string]any) error { return errors.New("boom") }
+	defer func() { variableTOML = orig }()
+
+	r := &VariableReport{TargetVersion: "1.0.0"}
+	if _, err := r.MarshalTOML(); err == nil {
+		t.Fatal("expected a marshal error from the seam")
 	}
 }

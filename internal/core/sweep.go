@@ -131,8 +131,10 @@ func ParallelFor(n, limit int, fn func(i int)) {
 // configured cache age, or when Force is set. A version with no GitHub
 // release is recorded as unavailable and does not stop the run, so one
 // missing release cannot hide the rest of the results. Those versions are
-// probed again on the next run, so a release that appears later is picked up
-// without any action.
+// recorded in a marker file under the cache directory, so a later sweep
+// skips the HEAD probe while the marker is younger than the cache age. A
+// cache age of zero or less keeps markers forever. An aged marker is probed
+// again, so a release that appears later is picked up without any action.
 //
 // The returned result is never nil. Callers should check Failed to learn
 // whether the cache is complete enough to trust.
@@ -162,7 +164,7 @@ func EnsureAllCSS(opts SweepOptions) *SweepResult {
 	// Phase one: probe, so versions with no release never reach the download
 	// stage. A probe that fails for another reason stays in the list, because
 	// the download itself will report the real problem.
-	available, skipped := probeReleases(pending, concurrency)
+	available, skipped := probeReleases(pending, concurrency, ttl)
 	for _, v := range skipped {
 		result.Unavailable++
 		result.UnavailableVersions = append(result.UnavailableVersions, v)
@@ -190,19 +192,46 @@ func EnsureAllCSS(opts SweepOptions) *SweepResult {
 
 // probeReleases asks GitHub which of the given versions have a release. It
 // returns the versions to download and the versions to skip, both in
-// ascending order.
-func probeReleases(versions []string, concurrency int) (available, skipped []string) {
+// ascending order. Versions recorded in the unavailable marker and younger
+// than ttl are skipped without a network call. A ttl of zero or less means
+// markers never expire. A version found to have a release loses its marker
+// entry.
+func probeReleases(versions []string, concurrency int, ttl time.Duration) (available, skipped []string) {
 	if len(versions) == 0 {
 		return nil, nil
 	}
 
+	marker := loadUnavailableMarker(ttl)
+
 	skip := make([]bool, len(versions))
 	ParallelFor(len(versions), concurrency, func(i int) {
+		if marker.known(versions[i]) {
+			skip[i] = true
+			return
+		}
 		exists, err := ReleaseExists(versions[i])
 		if err == nil && !exists {
 			skip[i] = true
 		}
 	})
+
+	// Record fresh misses and drop markers for versions that now have a
+	// release. Both writes are best effort.
+	for i, v := range versions {
+		if skip[i] && !marker.known(v) {
+			marker.add(v)
+		}
+		if !skip[i] && marker.known(v) {
+			// Unreachable in practice: a known version is always marked
+			// for skip in the probe loop above, so remove never fires
+			// here. The removal path is covered through the probe seam in
+			// probe_cache_test.go instead.
+			marker.remove(v)
+		}
+	}
+	if marker.hasChanges() {
+		marker.save()
+	}
 
 	for i, v := range versions {
 		if skip[i] {
