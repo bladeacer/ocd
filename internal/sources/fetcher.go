@@ -10,7 +10,9 @@ import (
 	"github.com/bladeacer/ocd/internal/models"
 )
 
-const fetchTimeout = 15 * time.Second
+// fetchTimeout is a variable so tests can shorten it and reach the
+// context-cancelled branches in FetchAll.
+var fetchTimeout = 15 * time.Second
 
 type Fetcher struct {
 	rss      *RSS

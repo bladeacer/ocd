@@ -88,3 +88,46 @@ func TestDockerHubHTTPError(t *testing.T) {
 		t.Fatal("expected error for HTTP 500")
 	}
 }
+
+func TestDockerHubBadJSON(t *testing.T) {
+	// A body that is not valid JSON drives the decode error branch.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("not json"))
+	}))
+	defer server.Close()
+
+	originalURL := dockerHubAPI
+	dockerHubAPI = server.URL
+	defer func() { dockerHubAPI = originalURL }()
+
+	d := NewDockerHub()
+	if _, err := d.Fetch(); err == nil {
+		t.Error("expected a decode error for invalid JSON")
+	}
+}
+
+func TestDockerHubSkipsNoiseAndZeroVersions(t *testing.T) {
+	// Noise tags and versions whose first numeric part is zero must be
+	// filtered, which drives the continue branches.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"count":3,"next":"","results":[
+			{"name":"latest","last_updated":"2024-01-01T00:00:00Z"},
+			{"name":"version-0.13.19","last_updated":"2024-01-02T00:00:00Z"},
+			{"name":"version-1.0.0","last_updated":"2024-01-03T00:00:00Z"}
+		]}`))
+	}))
+	defer server.Close()
+
+	originalURL := dockerHubAPI
+	dockerHubAPI = server.URL
+	defer func() { dockerHubAPI = originalURL }()
+
+	tags, err := NewDockerHub().Fetch()
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(tags) != 1 || tags[0].Version != "1.0.0" {
+		t.Errorf("expected only 1.0.0, got %+v", tags)
+	}
+}

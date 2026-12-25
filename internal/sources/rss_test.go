@@ -141,3 +141,94 @@ func TestRSSName(t *testing.T) {
 		t.Errorf("expected rss, got %s", r.Name())
 	}
 }
+
+func TestRSSFetchSkipsNonVersionTitles(t *testing.T) {
+	// An entry whose title carries no version number must be skipped, which
+	// drives the continue branch in Fetch.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>Insider builds</title></item>
+<item><title>Obsidian 1.4.0 Desktop</title><content>Some changes</content></item>
+</channel></rss>`))
+	}))
+	defer ts.Close()
+
+	orig := changelogURL
+	changelogURL = ts.URL
+	defer func() { changelogURL = orig }()
+
+	versions, err := NewRSS().Fetch()
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(versions) != 1 || versions[0].Electron != "13.0.0" {
+		t.Errorf("expected the fillElectron fallback 13.0.0, got %+v", versions)
+	}
+}
+
+func TestRSSFetchDescriptionElectron(t *testing.T) {
+	// An entry with an empty content but a description containing the
+	// electron version drives the description fallback branch.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>Obsidian 1.3.0 Mobile</title><description>uses Electron v22.0.0</description></item>
+</channel></rss>`))
+	}))
+	defer ts.Close()
+
+	orig := changelogURL
+	changelogURL = ts.URL
+	defer func() { changelogURL = orig }()
+
+	versions, err := NewRSS().Fetch()
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(versions) != 1 || versions[0].Electron != "22.0.0" {
+		t.Errorf("expected electron 22.0.0 from description, got %+v", versions)
+	}
+}
+
+const testRSSEncoded = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel>
+<item>
+<title>Obsidian 1.4.0 Desktop</title>
+<content:encoded>Some changes</content:encoded>
+</item>
+<item>
+<title>Obsidian 1.3.0 Mobile</title>
+<content:encoded>Electron v25.0.0</content:encoded>
+</item>
+</channel>
+</rss>`
+
+func TestRSSFetchContentEncoded(t *testing.T) {
+	// A content:encoded body drives the entry.Content branches, both the
+	// electron match and the no-match path.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.Write([]byte(testRSSEncoded))
+	}))
+	defer ts.Close()
+
+	orig := changelogURL
+	changelogURL = ts.URL
+	defer func() { changelogURL = orig }()
+
+	versions, err := NewRSS().Fetch()
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(versions) != 2 {
+		t.Fatalf("expected 2 versions, got %d", len(versions))
+	}
+	if versions[0].Electron != "25.0.0" {
+		t.Errorf("expected the content electron, got %q", versions[0].Electron)
+	}
+	if versions[1].Electron != "25.0.0" {
+		t.Errorf("electron = %q, want 25.0.0", versions[1].Electron)
+	}
+}

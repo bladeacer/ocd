@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -141,7 +143,7 @@ func TestFetchAllPaginatedDocker(t *testing.T) {
 			return
 		}
 		resp := dockerTagResponse{
-			Next:  serverURL + "?page=2",
+			Next: serverURL + "?page=2",
 			Results: []dockerTagResult{
 				{Name: "version-1.5.0", LastUpdated: "2024-01-01"},
 			},
@@ -172,4 +174,59 @@ func TestFetchAllPaginatedDocker(t *testing.T) {
 func writeJSON(w http.ResponseWriter, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func TestFetchAllContextCancelledImmediately(t *testing.T) {
+	// A zero timeout cancels the context before each goroutine runs, so the
+	// ctx.Done() branches in all three fetchers execute.
+	orig := fetchTimeout
+	fetchTimeout = 0
+	defer func() { fetchTimeout = orig }()
+
+	origCache := cache.CacheDir
+	cache.CacheDir = t.TempDir()
+	defer func() { cache.CacheDir = origCache }()
+
+	c, err := cache.New(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := NewFetcher(c)
+
+	result := f.FetchAll(false)
+	if result.Error == nil {
+		t.Error("expected a context error when the timeout fires immediately")
+	}
+}
+
+func TestFetchAllCacheSetErrorSurfaces(t *testing.T) {
+	// A cache directory that is a file makes cache.Set fail, which drives
+	// the cache-write error branches after a successful network fetch.
+	orig := fetchTimeout
+	fetchTimeout = 15 * time.Second
+	defer func() { fetchTimeout = orig }()
+
+	origCache := cache.CacheDir
+	blocked := t.TempDir()
+	cache.CacheDir = filepath.Join(blocked, "cache")
+	if err := os.WriteFile(cache.CacheDir, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cache.CacheDir = origCache }()
+
+	// The store is constructed directly because cache.New would fail on the
+	// blocked directory, which is exactly the state the test needs.
+	c := cache.NewWithDir(cache.CacheDir, 0)
+
+	f := &Fetcher{
+		rss:      NewRSS(),
+		docker:   NewDockerHub(),
+		electron: NewElectron(),
+		cache:    c,
+	}
+
+	result := f.FetchAll(true)
+	if result.Error == nil {
+		t.Error("expected a cache write error")
+	}
 }
