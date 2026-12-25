@@ -8,6 +8,7 @@ Release pages are on [GitHub Releases](https://github.com/bladeacer/ocd/releases
 
 ## Versions
 
+- [0.12.0](0.12.0.md)
 - [0.11.1](0.11.1.md)
 - [0.11.0](0.11.0.md)
 - [0.10.0](0.10.0.md)

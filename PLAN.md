@@ -255,3 +255,45 @@ Check: make cover
       `os.Exit` and cannot run in a test process.
 - [ ] Make the `cover` target report per-function coverage so a check can
       assert 100 percent for every other function.
+
+## v0.12.1 (investigation)
+
+### investigation(test): Find the large memory use in the test suite
+
+Files:
+- create `docs/TEST-MEMORY.md`
+
+Check: a written plan, no code change yet.
+
+Observed behaviour: full-package runs of `go test ./internal/tui/` and merged
+profiles over all packages grew past the memory available on this host and the
+runtime killed the process. Single-package test runs stay small. The cause is
+unconfirmed, so the first step is measurement, not a fix.
+
+Plan of investigation:
+
+- [ ] Reproduce with a memory ceiling. Run each package with
+      `GOMEMLIMIT` set and `/usr/bin/time -v` to record peak RSS per package.
+      Identify which package or test binary grows.
+- [ ] Split the suspects. Run `go test ./internal/tui/ -run TestKeys...`
+      group by group. A single test that allocates hundreds of megabytes
+      points at test data; a flat but high baseline across all tests points
+      at package init or lipgloss stylesheet setup.
+- [ ] Take a heap profile of the worst binary with
+      `go test ./internal/tui/ -run <suspect> -memprofile mem.out` and read
+      it with `go tool pprof -top`. Look for large retained byte slices,
+      diff strings, or parsed line slices held by test models.
+- [ ] Check the known heavy paths. `newReadyDiffModel` builds a full model
+      with a rendered viewport per call, `TestKeysRenderUnifiedBranches`
+      renders every parsed line twice, and the side-by-side wrap tests render
+      with narrow widths that force many wrap chunks. Count how many models
+      each test builds and whether any slice keeps growing across loop
+      iterations.
+- [ ] Check the merged coverage runs. `go test -coverpkg=./... ./...` builds
+      one binary with every test in it; the combined binary can exceed the
+      memory of any single package run without any single test being at
+      fault. If that is the case, prefer per-package profiles merged with
+      `gocovmerge`-style tooling over one merged run.
+- [ ] Write the findings to `docs/TEST-MEMORY.md` with the measured numbers,
+      the confirmed cause, and the chosen fix. Only then plan the code
+      change as its own section.

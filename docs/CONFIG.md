@@ -40,6 +40,7 @@ Unset fields keep their command default.
 | `--no-selectors` | _(CLI only)_ | `false` | Skip the selector comparison and its export |
 | `--compat-sweep` | _(CLI only)_ | `false` | Cache `app.css` for every public desktop version before the compatibility check, so the check covers the whole public history |
 | `--cache-days` | `cache_days` | `14` | Days a cached `app.css` stays fresh before it is downloaded again. `0` disables expiry |
+| `--concurrency` | _(CLI only)_ | `8` | Cap on how many `app.css` files download at once during the sweep. `0` or less falls back to the built-in default |
 
 ## origin
 
@@ -49,6 +50,7 @@ Unset fields keep their command default.
 | `--output` | `origin_dir` | `""` | Output directory for origin exports. Falls back to cwd when empty. |
 | `--refresh` | _(CLI only)_ | `false` | Force refresh metadata cache and download every `app.css` again |
 | `--cache-days` | `cache_days` | `14` | Days a cached `app.css` stays fresh before it is downloaded again. `0` disables expiry |
+| `--concurrency` | _(CLI only)_ | `8` | Cap on how many `app.css` files download at once. `0` or less falls back to the built-in default. The origin search walks versions from oldest to newest and stops at the version that introduced the target, so releases newer than the origin are never downloaded |
 
 ## extract
 
