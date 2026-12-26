@@ -519,6 +519,13 @@ func (m *model) Run() (Selection, error) {
 	return Selection{}, nil
 }
 
+// RunBrowser launches the interactive browser with a real terminal program.
+// It is the default runner for the interact command, and tests drive it by
+// replacing newProgram, which Run consults.
+func RunBrowser(f *sources.Fetcher, force bool) (Selection, error) {
+	return New(f, force).Run()
+}
+
 func parseVersion(v string) []int {
 	parts := strings.Split(v, ".")
 	ints := make([]int, 3)
