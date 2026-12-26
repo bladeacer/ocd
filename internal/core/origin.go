@@ -262,7 +262,7 @@ func readCSSForOrigin(version string, ttl time.Duration, force bool, sweep *Swee
 		}
 		return css, SweepCached
 	}
-	status, err := ensureVersion(version, 0, true)
+	status, _ := ensureVersion(version, 0, true)
 	switch status {
 	case SweepUnavailable:
 		sweep.Unavailable++
