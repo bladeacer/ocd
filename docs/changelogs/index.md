@@ -3,8 +3,10 @@
 All notable changes to ocd are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Release pages are on [GitHub Releases](https://github.com/bladeacer/ocd/releases).
+The [Technical Names glossary](../glossary/index.md) defines the project
+terms that these pages use.
 
 ## Versions
 
