@@ -64,7 +64,7 @@ the ocd tool.
 
 ## Technical Name: TLDR
 - **Part of Speech:** Noun
-- **Definition:** The short summary that `ocd diff --tldr` prints and that
+- **Definition:** The short report that `ocd diff --tldr` prints and that
   `ocd stat` reuses for a single version. It counts variables, colours, and
   other composition facts.
 - **Approved Form:** TLDR (exact capitals, singular)
@@ -109,3 +109,51 @@ the ocd tool.
 - **Do Not Use:** Hook, mock (when the variable is meant), stub
 - **Correct Example:** *The test stages the fault through the **seam**.*
 - **Incorrect Example:** *The test stages the fault through the mock.*
+
+## Technical Name: Cache
+- **Part of Speech:** Noun
+- **Definition:** The `.obsidian_cache` directory where ocd keeps the
+  extracted app.css, one file per version. A cached file is fresh while its
+  age is below the cache age.
+- **Approved Form:** cache (singular), caches (plural)
+- **Do Not Use:** store, storage, cache directory (when the concept is
+  meant)
+- **Correct Example:** *A **cache** that holds few versions gives a wrong
+  origin.*
+- **Incorrect Example:** *A store that holds few versions gives a wrong
+  origin.*
+
+## Technical Name: Label
+- **Part of Speech:** Noun
+- **Definition:** A name that identifies a cached stylesheet that came from
+  a local file. `ocd extract --from-file` takes a label, and it derives the
+  label from the file name when the command line gives none.
+- **Approved Form:** label (singular), labels (plural)
+- **Do Not Use:** alias, tag (when the name is meant), nickname
+- **Correct Example:** *The command stores the file in the cache under the
+  **label**.*
+- **Incorrect Example:** *The command stores the file in the cache under
+  the alias.*
+
+## Technical Name: Strict Mode
+- **Part of Speech:** Noun
+- **Definition:** The compatibility check mode that gives a non-zero exit
+  code for an incompatible result. An unknown target counts as incompatible
+  in strict mode.
+- **Approved Form:** strict mode (singular)
+- **Do Not Use:** hard fail, gate, enforce mode
+- **Correct Example:** *In **strict mode**, an incompatible theme fails the
+  command.*
+- **Incorrect Example:** *In gate mode, an incompatible theme fails the
+  command.*
+
+## Technical Name: Relaxed Mode
+- **Part of Speech:** Noun
+- **Definition:** The compatibility check mode that reports an incompatible
+  result and exits with zero.
+- **Approved Form:** relaxed mode (singular)
+- **Do Not Use:** soft fail, warn-only mode
+- **Correct Example:** *Use **relaxed mode** to see the gaps without a
+  failed command.*
+- **Incorrect Example:** *Use warn-only mode to see the gaps without a
+  failed command.*

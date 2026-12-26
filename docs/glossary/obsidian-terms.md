@@ -44,16 +44,16 @@ the ocd commands observe.
   extract a stylesheet for them.
 - **Approved Form:** mobile version (singular), mobile versions (plural)
 - **Do Not Use:** Mobile build, phone release
-- **Correct Example:** *The picker shows **mobile versions** with the
+- **Correct Example:** *The version picker shows **mobile versions** with
+  the Mobile type.*
+- **Incorrect Example:** *The version picker shows mobile builds with the
   Mobile type.*
-- **Incorrect Example:** *The picker shows mobile builds with the Mobile
-  type.*
 
 ## Technical Name: Early access
 - **Part of Speech:** Noun
 - **Definition:** An Obsidian release that the maker publishes before the
-  public release. The version feed flags these entries, and the picker
-  shows or hides them with the `e` key.
+  public release. The version feed flags these entries, and the version
+  picker shows or hides them with the `e` key.
 - **Approved Form:** Early access (exact casing, singular)
 - **Do Not Use:** Beta, preview build, insider release
 - **Correct Example:** *An **Early access** entry can share a version
@@ -72,6 +72,19 @@ the ocd commands observe.
   target lacks.*
 - **Incorrect Example:** *The skin declares an accent colour that the
   target lacks.*
+
+## Technical Name: Version Feed
+- **Part of Speech:** Noun
+- **Definition:** The Obsidian RSS changelog that lists the released
+  versions. ocd downloads it and reads the version list, the Early access
+  flag, and the Desktop or Mobile type from it.
+- **Approved Form:** version feed (singular), version feeds (plural)
+- **Do Not Use:** RSS changelog (when the feed is meant), release list,
+  version list (when the feed itself is meant)
+- **Correct Example:** *The **version feed** flags an Early access entry
+  with its type.*
+- **Incorrect Example:** *The RSS changelog flags an Early access entry
+  with its type.*
 
 ## Technical Name: theme.css
 - **Part of Speech:** Noun

@@ -89,6 +89,18 @@ the comparison reports describe.
 - **Incorrect Example:** *Each block styles the elements that its selectors
   name.*
 
+## Technical Name: Specificity
+- **Part of Speech:** Noun
+- **Definition:** A score for how specific a selector is. `ocd stat` and the
+  TLDR report the mean, median, and mode of the specificity of the selectors
+  in a version or a diff.
+- **Approved Form:** specificity (singular, no plural)
+- **Do Not Use:** strength, weight, selector complexity
+- **Correct Example:** *The stat output reports a **specificity** mean of
+  16.4.*
+- **Incorrect Example:** *The stat output reports a selector strength of
+  16.4.*
+
 ## Technical Name: Media Query
 - **Part of Speech:** Noun
 - **Definition:** A conditional block whose rules apply only when a device

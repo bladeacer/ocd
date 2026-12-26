@@ -27,17 +27,21 @@ mention only, and leave a term that is ordinary English as plain text.
 Group the Technical Names by their role in the domain. Each category has
 its own lexicon page:
 
-- **Obsidian and release terms** -- the Obsidian artefacts and release
+- **Obsidian and release terms**: the Obsidian artefacts and release
   channels that the ocd commands observe. For example, app.css, ASAR
-  bundle, Early access. Lexicon: [Obsidian and release
+  bundle, version feed, Early access. Lexicon: [Obsidian and release
   terms](obsidian-terms.md).
-- **CSS parsing terms** -- the parts of a stylesheet that the scanner reads
+- **CSS parsing terms**: the parts of a stylesheet that the scanner reads
   and that the comparison reports describe. For example, CSS custom
-  property, compound selector, combinator. Lexicon: [CSS parsing
+  property, compound selector, specificity. Lexicon: [CSS parsing
   terms](css-terms.md).
-- **Tooling and workflow terms** -- the commands, artefacts, and quality
-  gates of the tool. For example, sweep, cold run, HEAD probe, seam.
-  Lexicon: [tooling and workflow terms](tooling-terms.md).
+- **Tooling and workflow terms**: the commands, artefacts, and quality
+  gates of the tool. For example, sweep, cold run, cache, label, strict
+  mode, seam. Lexicon: [tooling and workflow terms](tooling-terms.md).
+- **Terminal UI terms**: the screens of the tool, their parts, and the
+  keys that drive them. For example, TUI, version browser, diff viewer,
+  version picker, keybind, hunk. Lexicon: [terminal UI
+  terms](tui-terms.md).
 
 ## Required data fields for each entry
 
@@ -60,7 +64,7 @@ Every Technical Name in this dictionary has all five fields:
   and `TLDR` as literal Technical Names. Use the exact casing, because the
   casing distinguishes a concept from an ordinary word.
 - **No synonyms.** If the project approves *sweep* for the full history
-  download, do not use words like *prefetch* or *cache warm-up* for that
+  download, do not use words such as *prefetch* or *cache warm-up* for that
   concept.
 - **One part of speech per word.** A TN is a Noun or a Modifier, never
   both. When you need the action, use the standard STE verb that matches
