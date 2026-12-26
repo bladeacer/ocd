@@ -32,11 +32,11 @@ func countingProbeServer(t *testing.T, ok []string) (*httptest.Server, *int32) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	t.Cleanup(func() { asarReleaseURL = origURL; httpClient = origClient })
+	t.Cleanup(func() { AsarReleaseURL = origURL; httpClient = origClient })
 
 	return ts, &requests
 }

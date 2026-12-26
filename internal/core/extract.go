@@ -14,7 +14,10 @@ import (
 
 var CSSDir = ".obsidian_cache/css"
 
-var asarReleaseURL = "https://github.com/obsidianmd/obsidian-releases/releases/download/v%s/obsidian-%s.asar.gz"
+// AsarReleaseURL is the GitHub download URL pattern for an Obsidian ASAR
+// bundle. It is an exported variable so tests can point the download at a
+// local server, the way core.CSSDir and cache.CacheDir work as seams.
+var AsarReleaseURL = "https://github.com/obsidianmd/obsidian-releases/releases/download/v%s/obsidian-%s.asar.gz"
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
@@ -74,7 +77,7 @@ func extractCSS(version string, force bool) (string, error) {
 		return "", fmt.Errorf("create cache dir: %w", err)
 	}
 
-	url := fmt.Sprintf(asarReleaseURL, version, version)
+	url := fmt.Sprintf(AsarReleaseURL, version, version)
 
 	resp, err := httpClient.Get(url)
 	if err != nil {
@@ -125,7 +128,7 @@ func extractCSS(version string, force bool) (string, error) {
 // bytes instead of a full 9 MB download. A sweep uses this to skip versions
 // with no release before it starts downloading anything.
 func ReleaseExists(version string) (bool, error) {
-	url := fmt.Sprintf(asarReleaseURL, version, version)
+	url := fmt.Sprintf(AsarReleaseURL, version, version)
 
 	req, err := http.NewRequest(http.MethodHead, url, nil)
 	if err != nil {

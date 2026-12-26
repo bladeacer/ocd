@@ -154,9 +154,9 @@ func TestEnsureVersionStatus(t *testing.T) {
 	}
 
 	// Without a server the download fails, which is not "unavailable".
-	orig := asarReleaseURL
-	asarReleaseURL = "http://127.0.0.1:1/v%s/obsidian-%s.asar.gz"
-	defer func() { asarReleaseURL = orig }()
+	orig := AsarReleaseURL
+	AsarReleaseURL = "http://127.0.0.1:1/v%s/obsidian-%s.asar.gz"
+	defer func() { AsarReleaseURL = orig }()
 
 	if status, _ := ensureVersion("9.9.9", 0, true); status != SweepFailed {
 		t.Errorf("unreachable host = %v, want failed", status)

@@ -112,11 +112,11 @@ func TestExtractCSSRefreshPath(t *testing.T) {
 	defer func() { CSSDir = orig }()
 
 	// No cache entry, use a server that returns 404.
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	ts := httptestServer404()
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
-	defer func() { asarReleaseURL = origURL }()
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	defer func() { AsarReleaseURL = origURL }()
 
 	if _, err := ExtractCSS("999.999.999"); err == nil {
 		t.Error("expected error for nonexistent version via ExtractCSS")
@@ -132,14 +132,14 @@ func httptestServer404() *httptest.Server {
 func TestReleaseExistsDefaultStatus(t *testing.T) {
 	useTempCSSDir(t)
 	origClient := httpClient
-	origURL := asarReleaseURL
-	defer func() { httpClient = origClient; asarReleaseURL = origURL }()
+	origURL := AsarReleaseURL
+	defer func() { httpClient = origClient; AsarReleaseURL = origURL }()
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 
 	_, err := ReleaseExists("1.0.0")
@@ -189,9 +189,9 @@ func TestExtractCSSCopyWriteError(t *testing.T) {
 	CSSDir = t.TempDir()
 	defer func() { CSSDir = orig }()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -212,7 +212,7 @@ func TestExtractCSSCopyWriteError(t *testing.T) {
 		// fail because the response body ends prematurely.
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = &http.Client{Transport: &truncateTransport{rt: ts.Client().Transport}, Timeout: 30 * time.Second}
 
 	if _, err := ExtractCSSForce("888.888.888"); err == nil {
@@ -362,9 +362,9 @@ func TestExtractCSSCreateTempFailure(t *testing.T) {
 	CSSDir = t.TempDir()
 	defer func() { CSSDir = orig }()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	payload := gzipServerBytes(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -372,7 +372,7 @@ func TestExtractCSSCreateTempFailure(t *testing.T) {
 		_, _ = w.Write(payload)
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))

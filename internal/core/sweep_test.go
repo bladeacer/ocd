@@ -36,13 +36,13 @@ func asarServer(t *testing.T, ok, missing map[string]bool) (*httptest.Server, fu
 		_, _ = w.Write(payload)
 	}))
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz?v=%s"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz?v=%s"
 	httpClient = ts.Client()
 
 	return ts, func() {
-		asarReleaseURL = origURL
+		AsarReleaseURL = origURL
 		httpClient = origClient
 	}
 }
@@ -75,11 +75,11 @@ func countingServer(t *testing.T, versions []string, fail map[string]bool) (*htt
 		_, _ = w.Write(payload)
 	}))
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	t.Cleanup(func() { asarReleaseURL = origURL; httpClient = origClient })
+	t.Cleanup(func() { AsarReleaseURL = origURL; httpClient = origClient })
 
 	return ts, &gets
 }
@@ -366,11 +366,11 @@ func TestProbeReleasesKeepsVersionsWhenProbeFails(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	available, skipped := probeReleases([]string{"1.0.0"}, 1, 24*time.Hour)
 
@@ -405,11 +405,11 @@ func TestEnsureAllCSSConcurrencyOne(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	versions := []string{"1.0.0", "1.0.1", "1.0.2", "1.0.3"}
 	res := EnsureAllCSS(SweepOptions{Versions: versions, Concurrency: 1})
@@ -433,11 +433,11 @@ func TestEnsureAllCSSKeepsExistingFileWhenRefreshFails(t *testing.T) {
 	}))
 	ts.Close()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	// Seed the cache by hand, then point at a server that is down.
 	dir := CSSPath("1.0.0")
@@ -514,10 +514,10 @@ func TestDownloadVersionsUnavailableAfterProbe(t *testing.T) {
 	defer cleanup()
 	defer ts.Close()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = &http.Client{Transport: headOKGet404Transport{rt: ts.Client().Transport}}
 
 	downloaded, failed := downloadVersions([]string{"1.0.0"}, 1, SweepOptions{})

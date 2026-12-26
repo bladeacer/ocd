@@ -51,15 +51,15 @@ func TestReadCSSForOriginCached(t *testing.T) {
 // paths when the download fails and when the post-download read fails.
 func TestReadCSSForOriginDownloads(t *testing.T) {
 	useTempCSSDir(t)
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 
 	sweep := &SweepResult{}
@@ -76,7 +76,7 @@ func TestReadCSSForOriginDownloads(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer ts500.Close()
-	asarReleaseURL = ts500.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts500.URL + "/v%s/obsidian-%s.asar.gz"
 
 	sweep2 := &SweepResult{}
 	css2, status2 := readCSSForOrigin("9.9.9", 0, true, sweep2)
@@ -92,14 +92,14 @@ func TestReadCSSForOriginDownloads(t *testing.T) {
 // download succeeds but the cached file disappears before it is read.
 func TestReadCSSForOriginPostDownloadReadError(t *testing.T) {
 	useTempCSSDir(t)
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	// A valid gzip of a minimal ASAR holding app.css.
 	ts, cleanup := asarServer(t, map[string]bool{"1.0.0": true}, nil)
 	defer cleanup()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 
 	// Remove the extracted file between download and read by pointing the
@@ -127,13 +127,13 @@ func TestReadCSSForOriginPostDownloadReadError(t *testing.T) {
 // download counts back as a failure.
 func TestReadCSSForOriginPostDownloadSeamError(t *testing.T) {
 	useTempCSSDir(t)
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	ts, cleanup := asarServer(t, map[string]bool{"1.0.0": true}, nil)
 	defer cleanup()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 
 	origRead := readCSSFile

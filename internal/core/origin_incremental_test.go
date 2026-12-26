@@ -77,12 +77,12 @@ func incrementalServer(t *testing.T, css map[string]string, missing map[string]b
 		_, _ = w.Write(buildASARGzWithCSS(t, payload))
 	}))
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 	t.Cleanup(func() {
-		asarReleaseURL = origURL
+		AsarReleaseURL = origURL
 		httpClient = origClient
 		ts.Close()
 	})

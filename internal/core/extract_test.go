@@ -92,13 +92,13 @@ func TestExtractCSSDirCreation(t *testing.T) {
 	CSSDir = t.TempDir()
 	defer func() { CSSDir = orig }()
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
-	defer func() { asarReleaseURL = origURL }()
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	defer func() { AsarReleaseURL = origURL }()
 
 	_, err := ExtractCSS("999.999.999")
 	if err == nil {
@@ -116,9 +116,9 @@ func TestExtractCSSHTTPError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	origURL := asarReleaseURL
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
-	defer func() { asarReleaseURL = origURL }()
+	origURL := AsarReleaseURL
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	defer func() { AsarReleaseURL = origURL }()
 
 	_, err := ExtractCSS("1.0.0")
 	if err == nil {
@@ -139,9 +139,9 @@ func TestExtractCSSBadGzip(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	origURL := asarReleaseURL
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
-	defer func() { asarReleaseURL = origURL }()
+	origURL := AsarReleaseURL
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	defer func() { AsarReleaseURL = origURL }()
 
 	_, err := ExtractCSS("1.0.0")
 	if err == nil {
@@ -155,8 +155,8 @@ func TestExtractCSSDecompressError(t *testing.T) {
 	defer func() { CSSDir = orig }()
 
 	origClient := httpClient
-	origURL := asarReleaseURL
-	defer func() { httpClient = origClient; asarReleaseURL = origURL }()
+	origURL := AsarReleaseURL
+	defer func() { httpClient = origClient; AsarReleaseURL = origURL }()
 
 	// gzip with wrong CRC
 	var buf strings.Builder
@@ -170,7 +170,7 @@ func TestExtractCSSDecompressError(t *testing.T) {
 		_, _ = w.Write([]byte(buf.String()))
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
 
 	_, err := ExtractCSS("1.0.0")
@@ -251,15 +251,15 @@ func TestExtractCSSForceReplacesCachedFile(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(buildMinimalASARGz(t))
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	// Without force the cached copy wins.
 	if _, err := ExtractCSS("1.0.0"); err != nil {
@@ -288,16 +288,16 @@ func TestExtractCSSForceReplacesCachedFile(t *testing.T) {
 func TestExtractCSSLeavesNoPartialFileOnFailure(t *testing.T) {
 	useTempCSSDir(t)
 
-	origURL := asarReleaseURL
+	origURL := AsarReleaseURL
 	origClient := httpClient
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Valid gzip header, but the payload is not a usable ASAR archive.
 		_, _ = w.Write([]byte("not an asar"))
 	}))
 	defer ts.Close()
-	asarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
+	AsarReleaseURL = ts.URL + "/v%s/obsidian-%s.asar.gz"
 	httpClient = ts.Client()
-	defer func() { asarReleaseURL = origURL; httpClient = origClient }()
+	defer func() { AsarReleaseURL = origURL; httpClient = origClient }()
 
 	if _, err := ExtractCSS("1.0.0"); err == nil {
 		t.Fatal("expected an extraction error")
@@ -335,9 +335,9 @@ func TestImportFileMkdirError(t *testing.T) {
 func TestReleaseExistsBadURL(t *testing.T) {
 	// A URL template with a verbs marker makes NewRequest fail, which drives
 	// the request build error branch.
-	origURL := asarReleaseURL
-	asarReleaseURL = "http://v%s/%s\x7f" // a control byte fails URL parsing
-	defer func() { asarReleaseURL = origURL }()
+	origURL := AsarReleaseURL
+	AsarReleaseURL = "http://v%s/%s\x7f" // a control byte fails URL parsing
+	defer func() { AsarReleaseURL = origURL }()
 
 	if _, err := ReleaseExists("1.0.0"); err == nil {
 		t.Error("expected a request build error")
