@@ -92,7 +92,7 @@ func TestDockerHubHTTPError(t *testing.T) {
 func TestDockerHubBadJSON(t *testing.T) {
 	// A body that is not valid JSON drives the decode error branch.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer server.Close()
 
@@ -111,7 +111,7 @@ func TestDockerHubSkipsNoiseAndZeroVersions(t *testing.T) {
 	// filtered, which drives the continue branches.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"count":3,"next":"","results":[
+		_, _ = w.Write([]byte(`{"count":3,"next":"","results":[
 			{"name":"latest","last_updated":"2024-01-01T00:00:00Z"},
 			{"name":"version-0.13.19","last_updated":"2024-01-02T00:00:00Z"},
 			{"name":"version-1.0.0","last_updated":"2024-01-03T00:00:00Z"}

@@ -147,7 +147,7 @@ func TestRSSFetchSkipsNonVersionTitles(t *testing.T) {
 	// drives the continue branch in Fetch.
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
-		w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
 <item><title>Insider builds</title></item>
 <item><title>Obsidian 1.4.0 Desktop</title><content>Some changes</content></item>
 </channel></rss>`))
@@ -172,7 +172,7 @@ func TestRSSFetchDescriptionElectron(t *testing.T) {
 	// electron version drives the description fallback branch.
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
-		w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
 <item><title>Obsidian 1.3.0 Mobile</title><description>uses Electron v22.0.0</description></item>
 </channel></rss>`))
 	}))
@@ -210,7 +210,7 @@ func TestRSSFetchContentEncoded(t *testing.T) {
 	// electron match and the no-match path.
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
-		w.Write([]byte(testRSSEncoded))
+		_, _ = w.Write([]byte(testRSSEncoded))
 	}))
 	defer ts.Close()
 
