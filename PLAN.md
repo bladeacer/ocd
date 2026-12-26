@@ -174,13 +174,20 @@ Files:
 
 Check: make test
 
-- [ ] Split the path resolution from the file stat, or make
+- [x] Split the path resolution from the file stat, or make
       `globalConfigPath` injectable, so the stat-error branch in `mergeFiles`
       can run in a test.
-- [ ] Add a test that triggers the non-NotExist stat error. The profile shows
+- [x] Add a test that triggers the non-NotExist stat error. The profile shows
       `config.go` lines 145 and 149 are uncovered: the `os.Stat` non-NotExist
       error that returns `fmt.Errorf("stat config ...")`, and the
       `globalConfigPath` `os.UserHomeDir` error branch (85.7 percent).
+
+Result: the seams landed with the tests in commit 981eac9. `globalPathFn`
+injects a global-path failure into `ResolveIn`, `globalConfigPath` takes fake
+getenv and home-directory functions, and `mergeFiles` takes a stat function.
+`TestGlobalConfigPathHomeDirError` drives the home-directory error and
+`TestMergeFilesStatError` drives the non-NotExist stat error. The package
+reads 100 percent per function.
 
 ### test(core): Cover the remaining error branches
 
@@ -260,12 +267,22 @@ Files:
 
 Check: make test
 
-- [ ] Precompute one class and id signature per compound in the theme index
+- [x] Precompute one class and id signature per compound in the theme index
       before the target loop, so the pair loop stops re-splitting and
       re-tokenizing.
-- [ ] Cache `splitSelector` results per selector string.
-- [ ] Benchmark `ocd check` with the flexcyon theme before and after. Record
+- [x] Cache `splitSelector` results per selector string.
+- [x] Benchmark `ocd check` with the flexcyon theme before and after. Record
       the numbers in the test file header.
+
+Result: `CompareSelectors` builds one `themeIndex` per theme selector before
+the target loop, and each index holds one `compoundSig` per compound.
+`cachedSplitSelector` caches the split parts per selector string. The
+benchmark in `selectors_bench_test.go` measures the pair loop over 500 by 500
+synthetic selectors instead of the flexcyon theme, so it runs anywhere and
+stays stable. At the caching commit and its parent it measured about 879 ms
+and 289 MB per op before the change against about 208 ms and 65 MB after,
+which is a 4.2x speedup with 9x fewer allocations. The numbers sit in the
+test file header.
 
 ### perf(tldr): Reduce regex work per line
 
@@ -275,10 +292,17 @@ Files:
 
 Check: make test
 
-- [ ] Benchmark `ocd stat` and `ocd diff --tldr` on a large `app.css` first.
+- [x] Benchmark `ocd stat` and `ocd diff --tldr` on a large `app.css` first.
       Skip this feature when the benchmark shows no cost.
-- [ ] Replace the per-line regex set with one pass over each line, or with a
+- [x] Replace the per-line regex set with one pass over each line, or with a
       byte scan, and keep the output identical.
+
+Result: `BenchmarkAnalyzeCSSLarge` and `BenchmarkAnalyzeDiffLarge` in
+`tldr_bench_test.go` measure the analysis on a synthetic stylesheet that
+mixes variables, media blocks, colours, and quoted strings. The five
+per-line colour regexes are gone: `countColors` counts colour functions and
+hex literals in one byte scan and reproduces their exact counting, and the
+two remaining regexes run once per line.
 
 ### perf(tui): Build an early-access lookup
 
@@ -287,9 +311,13 @@ Files:
 
 Check: make test
 
-- [ ] Build a map of early-access versions once in `buildRows`.
-- [ ] Consult the map in `applyFilters` instead of scanning `m.result.RSS`
+- [x] Build a map of early-access versions once in `buildRows`.
+- [x] Consult the map in `applyFilters` instead of scanning `m.result.RSS`
       for each row.
+
+Result: `buildRows` fills `m.earlyAccess` once, and `applyFilters` consults
+the map instead of scanning the RSS list for every row. A lazy fallback
+keeps the map correct when rows are set without `buildRows`.
 
 ### perf(origin): Download and search ascending with an early stop
 
@@ -307,26 +335,36 @@ ascending version order, and the first version that contains the target is the
 origin. Today the run downloads every version even when the target appears in
 one of the first few releases.
 
-- [ ] Add `core.FindOriginIncremental(target string, isVariable bool,
+- [x] Add `core.FindOriginIncremental(target string, isVariable bool,
       versions []string, opts SweepOptions) *OriginResult`. It walks the
       versions in ascending order. For each version it uses an already cached
       app.css when one is fresh; otherwise it downloads that one version and
       parses it. It records the first version that contains the target as
       `Introduced`, marks `Found`, and stops, so versions newer than the origin
       are never downloaded.
-- [ ] Run `probeReleases` once over the versions that need a download before
+- [x] Run `probeReleases` once over the versions that need a download before
       the loop, so a version with no release is marked unavailable instead of
       causing a failed download. Pass the availability result into the loop.
-- [ ] Lead `cmd/origin.go` through `FindOriginIncremental` instead of
+- [x] Lead `cmd/origin.go` through `FindOriginIncremental` instead of
       `EnsureAllCSS` plus `FindOrigin`. Keep the `Cache: ...` summary line by
       having the incremental path build the same `SweepResult` counts.
-- [ ] State the output change in the command help: when the loop stops early,
+- [x] State the output change in the command help: when the loop stops early,
       `Versions` lists the versions searched up to and including the origin,
       not every later version. Update `TestFindOriginReportsScannedVersions`
       and any test that asserts the full `Versions` list so they match the new
       `Scanned` and `Versions` values.
-- [ ] Verify with a test that serves two versions and asks for a target found
+- [x] Verify with a test that serves two versions and asks for a target found
       only in the older one: assert the newer version is never downloaded.
+
+Result: `core.FindOriginIncremental` walks the versions in ascending order,
+reuses fresh cache entries, and stops at the origin, and `probeReleases` runs
+once over the pending versions before the loop. `cmd/origin.go` leads through
+it and builds the same `SweepResult` counts for the `Cache:` line. The command
+help states that the search stops at the earliest version with the target.
+`TestFindOriginIncrementalStopsEarly` and
+`TestFindOriginIncrementalDownloadsOlderVersionFirst` assert that the newer
+version is never downloaded, and `TestFindOriginReportsScannedVersions`
+matches the new `Scanned` and `Versions` values.
 
 ### perf(sweep): Persist the unavailable-versions probe result
 
@@ -342,17 +380,25 @@ has no GitHub release, even when nothing changed. About 10 of the 108 public
 desktop versions have no release, so each expired or forced run repeats those
 round trips.
 
-- [ ] Write a small marker file under `CSSDir` that lists the versions found
+- [x] Write a small marker file under `CSSDir` that lists the versions found
       to have no release, keyed by the version string.
-- [ ] Consult the marker in `probeReleases` before sending the HEAD requests,
+- [x] Consult the marker in `probeReleases` before sending the HEAD requests,
       and only probe versions that are new or whose marker entry is older than
       the configured cache age.
-- [ ] Re-probe a version after the cache age passes so a release that appears
+- [x] Re-probe a version after the cache age passes so a release that appears
       later is still picked up. This keeps the guarantee that is currently
       documented in `sweep.go` and `AGENTS.md`.
-- [ ] Add tests that seed a marker file and assert the unavailable versions
+- [x] Add tests that seed a marker file and assert the unavailable versions
       are skipped without a network call, and that an aged marker is probed
       again.
+
+Result: `unavailable.txt` under `CSSDir` records the versions with no
+release, one `version unixtime` pair per line. `probeReleases` consults the
+marker before it sends HEAD requests, and entries older than the cache age
+are dropped and probed again. `recordUnavailable` writes the marker from the
+download seam, so the incremental origin search records misses too.
+`probe_cache_test.go` covers the skip without a network call, the re-probe
+after the marker ages, and the write failure.
 
 ### perf(origin): Add a bounded sweep concurrency flag
 
@@ -367,26 +413,34 @@ Check: make test
 limit, and `DefaultSweepConcurrency` is 8. Expose that knob so users can bound
 the load on GitHub during a cold run.
 
-- [ ] Add a `--concurrency` flag to `origin` and `--compat-sweep` that maps to
+- [x] Add a `--concurrency` flag to `origin` and `--compat-sweep` that maps to
       `SweepOptions.Concurrency` with a default of `DefaultSweepConcurrency`.
-- [ ] Document the flag in the command help and in `docs/CONFIG.md`.
-- [ ] Add a test that passes a concurrency of zero and asserts the default is
+- [x] Document the flag in the command help and in `docs/CONFIG.md`.
+- [x] Add a test that passes a concurrency of zero and asserts the default is
       used, and one that passes a value and asserts `ParallelFor` keeps the
       in-flight count within that bound.
+
+Result: `origin` and `check --compat-sweep` take a `--concurrency` flag that
+maps to `SweepOptions.Concurrency`, and a value of zero or less falls back to
+`DefaultSweepConcurrency`. `docs/CONFIG.md` documents the flag for both
+commands, `TestCommandFlagDefaults` asserts the default of 8, and
+`TestSweepAllVersionsConcurrency` checks the zero fallback and the
+pass-through. The in-flight bound itself is covered by the `ParallelFor` test
+in `coverage_extra_test.go`.
 
 ### perf(origin): Verified no-change notes
 
 These are the options the audit considered and then rejected for the reasons
 shown. Record them so the analysis is not repeated.
 
-- [ ] Probe reuse between the sweep phases is already implemented. Phase one
+- [x] Probe reuse between the sweep phases is already implemented. Phase one
       HEAD-probes the pending versions and phase two downloads only the
       available ones. The probe result cannot be reused for the download,
       because the GET itself must confirm the release through any redirect.
-- [ ] `EnsureAllCSS` already skips cached-fresh versions before probing, so
+- [x] `EnsureAllCSS` already skips cached-fresh versions before probing, so
       only genuinely expired or missing versions are touched. No change is
       planned there.
-- [ ] The cold run downloads every version because the origin answer spans the
+- [x] The cold run downloads every version because the origin answer spans the
       whole public history. The incremental early stop is the only way to
       avoid that cost, and it applies only when the target is introduced early.
 
@@ -398,7 +452,131 @@ Files:
 
 Check: make cover
 
-- [ ] Document `main()` as an intentional runtime boundary. `main()` calls
+- [x] Document `main()` as an intentional runtime boundary. `main()` calls
       `os.Exit` and cannot run in a test process.
-- [ ] Make the `cover` target report per-function coverage so a check can
+- [x] Make the `cover` target report per-function coverage so a check can
       assert 100 percent for every other function.
+
+Result: the `cover` target prints the per-function breakdown and flags every
+function below 100 percent except `main`, and a comment in the `Makefile`
+records `main()` as the intentional runtime boundary that calls `os.Exit`.
+The documentation went into the `Makefile` rather than a separate plan file,
+because the check lives next to the target it guards. The per-function check
+now also surfaces the remaining command gaps that the next section closes.
+
+### refactor(core): Expose the ASAR release URL as a seam
+
+Files:
+- edit `internal/core/extract.go`
+- edit `internal/core/extract_test.go`
+- edit `internal/core/origin_readcss_test.go`
+- edit `internal/core/probe_cache_test.go`
+- edit `internal/core/coverage_extra_test.go`
+- edit `internal/core/coverage_test.go`
+- edit `internal/core/sweep_test.go`
+- edit `internal/core/origin_incremental_test.go`
+
+Check: make test
+
+The download URL is an unexported variable, so only core tests can point it
+at a local server. The extract command needs the same ability to prove its
+success branch, and the exported `core.CSSDir` and `cache.CacheDir` already
+set the cross-package seam pattern.
+
+- [x] Rename the unexported `asarReleaseURL` to the exported `AsarReleaseURL`
+      with a comment that names it as the seam for download tests.
+- [x] Update the core tests that set the URL.
+
+Result: `core.AsarReleaseURL` is the exported download pattern, with a comment
+that names it as the seam and points at `core.CSSDir` and `cache.CacheDir` as
+the existing pattern. Eight core test files now set `AsarReleaseURL`, and the
+cmd tests in the last section use the same seam to serve a local ASAR bundle.
+
+### test(tui): Make the interact default testable through RunBrowser
+
+Files:
+- edit `internal/tui/model.go`
+- create `internal/tui/runbrowser_test.go`
+
+Check: make test
+
+The `runInteract` default in `cmd/interact.go` closes over
+`tui.New(f, force).Run()`, so no test can execute that body: without a
+terminal the real program fails, and with one it would block the suite.
+
+- [x] Add `RunBrowser(f, force)` to the tui package that wraps
+      `New(f, force).Run()` and name it as the default interact runner.
+- [x] Drive `RunBrowser` with a fake `newProgram` so the real body runs and
+      the selection passes through.
+
+Result: `tui.RunBrowser` wraps `New(f, force).Run()`, and `cmd/interact.go`
+sets `runInteract = tui.RunBrowser`, so the closure is gone. A probe first
+showed that the real body returns fast without a terminal, but it would block
+in an interactive one, so the wrapper plus the existing `newProgram` fake is
+what makes it safe to run. `runbrowser_test.go` drives the real body through
+the fake program and asserts the empty selection and the error passthrough.
+
+### test(core): Drive the changed-variable sort order
+
+Files:
+- edit `internal/core/tldr_test.go`
+
+Check: make test
+
+`sortVariableLists` orders the variable lists after map iteration. Its
+comparison body only runs when the changed list holds two or more entries,
+which no test feeds it yet.
+
+- [x] Add a test that sorts two changed variables, two added names, and two
+      removed names through `sortVariableLists`.
+
+Result: `TestSortVariableListsOrdersEveryList` feeds two changed variables,
+two added names, and two removed names, and asserts all three lists come out
+ordered by name. The function reads 100 percent and stays stable at
+`-count=25`.
+
+### test(cmd): Cover the remaining command branches
+
+Files:
+- edit `cmd/check.go`
+- edit `cmd/stat.go`
+- edit `cmd/diff.go`
+- edit `cmd/interact.go`
+- create `cmd/branch_test.go`
+
+Check: make test
+
+The per-function check flags seven command functions below 100 percent:
+`NewCheckCmd`, `sweepAllVersions`, `ensureCSS`, `NewDiffCmd`,
+`NewExtractCmd`, `NewInteractCmd`, and `NewStatCmd`. Their uncovered
+statements are the error and fallback branches that a healthy filesystem
+cannot produce in the middle of a run.
+
+- [x] Reuse the `getwdFn` seam from `cmd/origin.go` in the check, stat, and
+      diff export blocks, so the working-directory fallback branches run in
+      tests.
+- [x] Add a `listVersions` seam in `cmd/check.go` so the searched-list
+      failure in `sweepAllVersions` runs in a test.
+- [x] Point the `runInteract` default at `tui.RunBrowser`.
+- [x] Cover the config-resolution failure of the check, stat, diff, and
+      interact commands with an empty `HOME`.
+- [x] Cover the extract, read, and export error branches: a blocked CSS cache
+      directory, an `app.css` path that is a directory, an output path held
+      by a regular file, and a forced download served by a local ASAR server.
+- [x] Cover the compat-sweep branches: the sweep call, the no-cached-versions
+      error, and the sweep cache-init failure.
+- [x] Cover the picker cache-init failure, the config-provided `stat_dir` and
+      `tldr_dir` defaults, and the TLDR working-directory fallback.
+
+Result: the check, stat, and diff export blocks go through `getwdFn`, and
+`sweepAllVersions` reads the cache through the `listVersions` seam.
+`branch_test.go` installs one fault per helper: an empty `HOME` for the four
+config failures, a 404 server and a local ASAR server through
+`core.AsarReleaseURL` for the download branches, an `app.css` directory for
+the read errors, a metadata cache pointed at a regular file for the cache
+failures, a blocked output path and a directory in place of an export name
+for the export errors, and a listing failure for the sweep branches. The
+`ensureCSS` early return turned out to need the relative cache path that the
+default `core.CSSDir` produces inside the working directory, which is the
+real production path. Every cmd function reads 100 percent, and the package
+total reads 100.0 percent of statements.
