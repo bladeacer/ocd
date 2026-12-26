@@ -44,9 +44,13 @@ func run() error {
 	return newRootCmd().Execute()
 }
 
+// osExit is a variable so tests can intercept the exit call, which would
+// otherwise end the test process.
+var osExit = os.Exit
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		osExit(1)
 	}
 }
