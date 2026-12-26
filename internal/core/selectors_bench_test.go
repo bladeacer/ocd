@@ -22,6 +22,17 @@ package core
 // it with a fixed iteration count for quick checks, for example
 // `go test -bench=. -benchtime=10x ./internal/core/ -run XXX`, and with the
 // default sampling for stable numbers.
+//
+// Measured results (10 iterations per run, median of three runs, on the
+// 12th Gen Intel i7-1255U host), at commit 3852c8d and at its parent:
+//
+//	version   ns/op       B/op        allocs/op
+//	before    878687620   288788478   6018973
+//	after     208227054   65174921    667624
+//
+// The signature cache and the per-compound signatures make the pair loop
+// about 4.2x faster, allocate about 4.4x less memory, and issue about 9x
+// fewer allocations.
 import (
 	"fmt"
 	"strings"
