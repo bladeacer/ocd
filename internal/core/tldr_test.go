@@ -533,6 +533,32 @@ func TestAnalyzeMatchesBaseline(t *testing.T) {
 	}
 }
 
+// sortVariableLists builds its lists from map iteration, so the comparison
+// body only runs when the changed list holds two or more entries.
+func TestSortVariableListsOrdersEveryList(t *testing.T) {
+	r := &TLDRResult{
+		CSSVariablesAdded:   []string{"--y", "--x"},
+		CSSVariablesRemoved: []string{"--c", "--b"},
+		CSSVariablesChanged: []VariableChange{
+			{Name: "--z", OldValue: "1", NewValue: "2"},
+			{Name: "--a", OldValue: "3", NewValue: "4"},
+		},
+	}
+
+	sortVariableLists(r)
+
+	if !equalStrings(r.CSSVariablesAdded, []string{"--x", "--y"}) {
+		t.Errorf("CSSVariablesAdded = %v, want [--x --y]", r.CSSVariablesAdded)
+	}
+	if !equalStrings(r.CSSVariablesRemoved, []string{"--b", "--c"}) {
+		t.Errorf("CSSVariablesRemoved = %v, want [--b --c]", r.CSSVariablesRemoved)
+	}
+	if r.CSSVariablesChanged[0].Name != "--a" || r.CSSVariablesChanged[1].Name != "--z" {
+		t.Errorf("CSSVariablesChanged order = %s, %s, want --a, --z",
+			r.CSSVariablesChanged[0].Name, r.CSSVariablesChanged[1].Name)
+	}
+}
+
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

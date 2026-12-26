@@ -192,8 +192,20 @@ func AnalyzeCSS(css string) *TLDRResult {
 	for name := range addedVars {
 		r.CSSVariablesAdded = append(r.CSSVariablesAdded, name)
 	}
+	sortVariableLists(r)
 	r.SelectorsAdded = dedupStrings(r.SelectorsAdded)
 	return r
+}
+
+// sortVariableLists orders the variable lists so repeated runs and exported
+// reports hold the same sequence. The lists are built from map iteration,
+// which has no fixed order.
+func sortVariableLists(r *TLDRResult) {
+	sort.Strings(r.CSSVariablesAdded)
+	sort.Strings(r.CSSVariablesRemoved)
+	sort.Slice(r.CSSVariablesChanged, func(i, j int) bool {
+		return r.CSSVariablesChanged[i].Name < r.CSSVariablesChanged[j].Name
+	})
 }
 
 func AnalyzeDiff(diff string) *TLDRResult {
@@ -240,6 +252,7 @@ func AnalyzeDiff(diff string) *TLDRResult {
 			r.CSSVariablesRemoved = append(r.CSSVariablesRemoved, name)
 		}
 	}
+	sortVariableLists(r)
 
 	r.SelectorsAdded = dedupStrings(r.SelectorsAdded)
 	r.SelectorsRemoved = dedupStrings(r.SelectorsRemoved)
