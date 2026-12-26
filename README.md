@@ -17,6 +17,7 @@ between Obsidian versions.
 This project uses British English in its documentation, following the
 discipline of [ASD-STE100 Simplified Technical English](https://www.asd-ste100.org/)
 via the [SimpleEnglish](https://github.com/AminBlg/SimpleEnglish) skill.
+Project terms are defined in the [Technical Names glossary](docs/glossary/index.md).
 
 ## Installation
 
@@ -57,7 +58,7 @@ make build
 ocd interact
 ```
 
-Browse versions - fetches RSS changelog, Docker Hub tags, and Electron-Chromium
+Browse versions - fetches the version feed, Docker Hub tags, and Electron-Chromium
 mappings asynchronously. Loading messages rotate and show elapsed time.
 
 | Key | Action |
@@ -67,7 +68,7 @@ mappings asynchronously. Loading messages rotate and show elapsed time.
 | `enter` | Select version for CSS extraction |
 | `/` | Enter search mode - type to filter table live |
 | `m` | Toggle mobile versions |
-| `e` | Toggle early access / insider versions |
+| `e` | Toggle Early access versions |
 | `f` | Show only versions with Docker images |
 | `s` | Toggle sort priority: extracted CSS first → Docker found → N/A → missing |
 | `?` | Toggle help overlay |
@@ -91,10 +92,11 @@ ocd stat 1.12.7 --format json        # export as JSON
 ocd stat 1.12.7 --output ~/reports   # custom output directory
 ```
 
-Analyze a single version's `app.css` for selector count, CSS variables,
-color usage, and specificity - useful for tracking CSS bloat over time.
+Analyse a single version's `app.css` for selector count, CSS variables,
+colour usage, and [specificity](docs/glossary/css-terms.md#technical-name-specificity) - useful for tracking CSS bloat over time.
 
-The diff viewer opens with scrollable, colorized output. Active hunk lines
+The diff viewer opens with scrollable, colourised output. Active
+[hunk](docs/glossary/tui-terms.md#technical-name-hunk) lines
 are highlighted with a blue background.
 
 | Key | Action |
@@ -116,7 +118,7 @@ are highlighted with a blue background.
 | `Esc` | Close search / help overlay |
 | `q` / `ctrl+c` | Quit diff viewer |
 
-Picker mode (when called with `-p`):
+Version picker mode (when called with `-p`):
 
 | Key | Action |
 |-----|--------|
@@ -224,8 +226,8 @@ tldr_format = "yaml"
 |---------|-------------|
 | `interact` | TUI browser with async loading, search, filters, CSS status column |
 | `extract <ver>` | Download + extract `app.css` from GitHub releases |
-| `diff [a] [b]` | Interactive picker or direct diff with colored viewer |
-| `stat <ver>` | CSS composition stats (selectors, variables, colors) for a single version |
+| `diff [a] [b]` | Version picker or direct diff with a colourised viewer |
+| `stat <ver>` | CSS composition stats (selectors, variables, colours) for a single version |
 | `check <ver> <theme>` | Compare a theme's CSS variables against a target version |
 | `origin <sel|var>` | Find the earliest public desktop version that introduced a selector or variable |
 | `clean` | Wipe `.obsidian_cache/` metadata and extracted CSS |
@@ -318,13 +320,14 @@ ocd origin --cache-days 30 -- .my-selector       # keep cached CSS for 30 days
 ```
 
 Search `app.css` across public desktop Obsidian versions (from the
-RSS changelog) and report the earliest version where the given selector or
+version feed) and report the earliest version where the given selector or
 CSS variable was first introduced. Targets starting with `--` are treated as
 CSS variables; use `--` as a separator to pass them as arguments.
 
 The command caches `app.css` for every public desktop version on demand, so
 the answer covers the whole public history instead of only the versions that
-are already cached. The first run downloads every release, which takes some
+are already cached. A [cold run](docs/glossary/tooling-terms.md#technical-name-cold-run)
+downloads every release, which takes some
 time and about 880 MB. Later runs reuse the cache.
 
 Cached CSS is reused for 14 days. After that it is downloaded again. Use
@@ -340,7 +343,8 @@ TOML (default), JSON, and YAML.
 
 ## How it works
 
-1. Fetches version list from Obsidian's RSS changelog
+1. Fetches the version list from the Obsidian
+   [version feed](docs/glossary/obsidian-terms.md#technical-name-version-feed)
 2. Cross-references with Docker Hub availability and Electron-to-Chromium mappings
 3. Extracts `app.css` directly from `obsidian-{version}.asar.gz` on GitHub releases
 4. Parses the Electron ASAR archive in pure Go - no external tools needed
