@@ -154,7 +154,7 @@ Examples:
 
 			// Default to cwd if no output dir specified.
 			if output == "" {
-				wd, wdErr := os.Getwd()
+				wd, wdErr := getwdFn()
 				if wdErr != nil {
 					output = "."
 				} else {
@@ -209,6 +209,10 @@ func marshalSelectors(r *core.SelectorReport, format string) ([]byte, error) {
 	}
 }
 
+// listVersions is a variable so tests can inject a cache-listing failure,
+// which a healthy filesystem cannot produce in the middle of a sweep.
+var listVersions = core.ListCachedVersions
+
 // sweepAllVersions fetches the public desktop version list and makes sure
 // app.css is cached for every version. It returns the versions that can be
 // searched after the sweep. A concurrency of zero or less falls back to
@@ -226,7 +230,7 @@ func sweepAllVersions(cfg *config.Config, cacheDays, concurrency int, force bool
 	if len(fetchResult.RSS) > 0 {
 		versions = core.PublicDesktopVersions(fetchResult.RSS)
 	}
-	if cached, listErr := core.ListCachedVersions(); listErr == nil {
+	if cached, listErr := listVersions(); listErr == nil {
 		versions = core.MergeVersions(versions, cached)
 	}
 	if len(versions) == 0 {
@@ -242,7 +246,7 @@ func sweepAllVersions(cfg *config.Config, cacheDays, concurrency int, force bool
 	})
 	fmt.Fprintf(os.Stderr, "Cache: %s\n", sweep.String())
 
-	searchable, listErr := core.ListCachedVersions()
+	searchable, listErr := listVersions()
 	if listErr != nil {
 		return nil
 	}

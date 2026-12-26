@@ -141,7 +141,7 @@ Direct command-line flags always take priority over config file values.`,
 				tldrResult.SemverBump = core.SemverBump(versionA, versionB)
 				exportPath := tldrOutput
 				if exportPath == "" {
-					wd, wdErr := os.Getwd()
+					wd, wdErr := getwdFn()
 					if wdErr != nil {
 						exportPath = "."
 					} else {

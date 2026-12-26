@@ -12,11 +12,10 @@ import (
 	"github.com/bladeacer/ocd/internal/tui"
 )
 
-// runInteract launches the interactive browser. Tests replace it so the
-// command can be exercised without a terminal.
-var runInteract = func(f *sources.Fetcher, force bool) (tui.Selection, error) {
-	return tui.New(f, force).Run()
-}
+// runInteract launches the interactive browser. The default goes through
+// tui.RunBrowser, and tests replace it so the command can be exercised
+// without a terminal.
+var runInteract = tui.RunBrowser
 
 func NewInteractCmd() *cobra.Command {
 	var forceRefresh bool
