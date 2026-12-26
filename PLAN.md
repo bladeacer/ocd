@@ -669,3 +669,57 @@ which settles the only two-name concept. The files sit directly in
 `docs/glossary/`, because the `.gitignore` pattern for the built binary
 ignores every directory named `ocd` and would have hidden a nested folder.
 `make check-links` reports all 48 links valid across 27 files.
+
+### docs: Audit the historical changelogs and extend the glossary
+
+Files:
+- edit `docs/changelogs/0.1.0.md` through `docs/changelogs/0.11.1.md`
+- edit `docs/changelogs/index.md`
+- edit `README.md`
+- edit `docs/glossary/index.md`, `obsidian-terms.md`, `css-terms.md`, and
+  `tooling-terms.md`
+- create `docs/glossary/tui-terms.md`
+
+Check: make check-links
+
+The historical changelogs predate the STE discipline, and they carry the
+violations that strict mode names: the unapproved modal, the semicolon, the
+word now, the agentless passive, and verbless bullets. The audit fixes the
+phrasing and keeps every fact, date, and link. The same read collects the
+terms that the changelogs and the README use but the glossary lacks, so the
+one-name-one-item rule holds across the whole documentation.
+
+Two rulings for this pass. The project writes British English in its
+documentation, so the British spelling overrides rule 1.14 of the skill. The
+verb run stays legal as a technical verb under rule 1.12, because the
+standard names computer verbs as legal and operate would not name the action
+of a command.
+
+- [x] Fix the STE violations in 0.1.0 to 0.11.1: unapproved modals, now,
+      semicolons, via, therefore, previously, summary, wipe, support,
+      deduplicated, agentless passives, verbless bullets, and sentences over
+      the word limit.
+- [x] Fix the boilerplate in 0.4.0 to 0.11.1 and the index to read follows
+      instead of adheres to.
+- [x] Add the glossary entries that the read found missing: version feed,
+      specificity, cache, label, strict mode, relaxed mode, TUI, version
+      browser, diff viewer, version picker, help overlay, keybind, and hunk.
+- [x] Add the terminal UI lexicon page and the fourth category to the index.
+- [x] Align the README with the approved terms: version feed, Early access,
+      version picker, cold run, and the colour spellings, and link the first
+      mention of each distinctive term.
+- [x] Leave the README phrasing findings, such as the idiom and the spaced
+      dash, for a later pass, because the request scopes the README to
+      terminology.
+
+Result: all twelve historical changelogs and the changelog index read under
+the strict rules, with every fact, date, link, and code literal kept. The
+fixes cover the unapproved modals, the word now, the semicolons, the
+agentless passives, the verbless bullets, and the unapproved words support,
+summary, wipe, deduplicated, and previously. The boilerplate now reads
+follows instead of adheres to. The glossary gains thirteen entries, so the
+four lexicon pages hold 37 Technical Names, and each new definition matches
+the code, such as the label that `extract --from-file` derives from the
+file name. The README aligns its terms and spellings with the glossary and
+links the first mention of specificity, hunk, cold run, and version feed.
+`make check-links` reports all 55 links valid across 28 files.
