@@ -580,3 +580,49 @@ for the export errors, and a listing failure for the sweep branches. The
 default `core.CSSDir` produces inside the working directory, which is the
 real production path. Every cmd function reads 100 percent, and the package
 total reads 100.0 percent of statements.
+
+### test(main): Cover main() and make the coverage gate exact
+
+Files:
+- edit `main.go`
+- edit `main_run_test.go`
+- edit `Makefile`
+
+Check: make test
+
+The merged profile leaves exactly three statements uncovered, and all three
+sit in `main()`: the error branch that prints to stderr and calls
+`os.Exit(1)`. The plan recorded `main()` as an intentional runtime boundary
+because an unseamed `os.Exit` ends the test process. A seam changes that.
+The project already routes every other hard boundary through a variable
+(`getwdFn`, `runInteract`, `newProgram`, `AsarReleaseURL`), so `main()` can
+follow the same pattern and the merged total can read a full 100 percent.
+
+- [x] Add an `osExit` variable to `main.go` that defaults to `os.Exit`, and
+      call it from `main()`.
+- [x] Cover the success path by running `main()` with `--version`, and
+      assert a normal return plus the version line on the captured stdout.
+- [x] Cover the exit path by running `main()` with an unknown subcommand,
+      and assert the recorded exit code of one plus the error on the
+      captured stderr.
+- [x] Drop the `main()` exception from the `cover` target: remove the
+      `grep -v` filter and the 0.0 percent filter from the BELOW 100 check,
+      tighten the total gate from 99.9 to 100, and let the total check fail
+      make instead of passing through `|| true`.
+- [x] Update the Makefile comment that documents `main()` as the boundary.
+
+Rejected: a subprocess re-exec test, where a helper environment variable
+makes the test binary exit for real and the parent asserts the code. It
+keeps `main()` unchanged but adds a second binary invocation and a guard
+variable for three statements. The seam is one line and matches the project
+pattern.
+
+Result: `main.go` holds an `osExit` variable that defaults to `os.Exit`, and
+`main_run_test.go` runs `main()` through a `withMain` helper that swaps the
+output streams and records the code the seam receives. `--version` runs to a
+normal return, and an unknown subcommand records an exit code of one with
+the error on stderr. The `cover` target now fails make below a 100.0 percent
+total and flags every function below 100 percent with no exception, and the
+old gate passed the total check through `|| true`, so it never failed make
+at all. `make test` reports 100.0 percent over 3571 statements, with no
+BELOW 100 lines, and `make lint` reports 0 issues.
