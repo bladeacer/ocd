@@ -626,3 +626,46 @@ total and flags every function below 100 percent with no exception, and the
 old gate passed the total check through `|| true`, so it never failed make
 at all. `make test` reports 100.0 percent over 3571 statements, with no
 BELOW 100 lines, and `make lint` reports 0 issues.
+
+### docs(glossary): Add the Technical Names glossary
+
+Files:
+- create `docs/glossary/index.md`
+- create `docs/glossary/obsidian-terms.md`
+- create `docs/glossary/css-terms.md`
+- create `docs/glossary/tooling-terms.md`
+- edit `docs/changelogs/0.12.0.md`
+
+Check: make check-links
+
+The documentation uses a small set of project terms, and one concept carries
+two names: the plan says cold run, and the 0.12.0 changelog says cold
+search. The adacovex project keeps a Technical Names glossary at
+`docs/glossary/<dictionary>/<group>-terms.md`, where each entry fixes one
+part of speech, one approved form, and the words that writers must not use
+instead. This project borrows that structure and applies it to the Obsidian
+and CSS domain.
+
+- [x] Create the glossary index with the linking rule, the three categories,
+      the required entry fields, the key rules, and the entry template.
+- [x] Add the Obsidian and release terms: app.css, ASAR bundle, desktop
+      version, mobile version, Early access, theme, and theme.css.
+- [x] Add the CSS parsing terms: CSS custom property, selector, compound
+      selector, selector list, combinator, declaration, rule, and media
+      query.
+- [x] Add the tooling and workflow terms: sweep, cold run, HEAD probe,
+      marker file, origin, TLDR, cache age, compatibility check, and seam.
+- [x] Align the 0.12.0 changelog with the approved cold run term.
+
+Result: the glossary lives at `docs/glossary/` with the index and three
+lexicon files in the adacovex style: one part of speech, one approved form,
+a Do Not Use list, and paired correct and incorrect examples per entry. The
+index states the Technical Name concept, the linking rule with a heading
+anchor, the three categories, the required fields, and the entry template.
+Twenty-four entries cover the Obsidian artefacts, the CSS structure, and the
+tool workflow, and each definition matches the behaviour in the code, such
+as the 14 day default for the cache age. The changelog now uses cold run,
+which settles the only two-name concept. The files sit directly in
+`docs/glossary/`, because the `.gitignore` pattern for the built binary
+ignores every directory named `ocd` and would have hidden a nested folder.
+`make check-links` reports all 48 links valid across 27 files.
